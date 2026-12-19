@@ -19,3 +19,11 @@ See the repository README under "Where the art comes from" for how these are pac
 
 
 CHERNOLES import note: `public/assets/kaykit-forest.glb` is copied byte-for-byte from `Station-Sciences/bot-crossing/public/assets/forest.glb`; its source `CREDITS.md` identifies the included KayKit Forest Nature Pack geometry as CC0 1.0. Upstream asset build manifest and original author/source remain credited above.
+
+
+## ЧЕРНОЛЕС — импортированные файлы
+
+- `kaykit-forest.glb` — выбранные модели из KayKit Forest Nature Pack (CC0 1.0), производная оптимизированная GLB-сборка; автор Kay Lousberg.
+- `kaykit-crew.glb` — базовый humanoid rig и выбранные анимации из KayKit Character Animations (CC0 1.0); автор Kay Lousberg.
+
+Оба файла включены в игру как части проекта ЧЕРНОЛЕС и не считаются покрытыми лицензией исходного репозитория.
