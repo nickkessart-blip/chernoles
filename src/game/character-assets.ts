@@ -62,11 +62,14 @@ export async function attachKayKitHeroRig(
       const clip=animations.get(name);
       if(clip)actions.set(name,mixer.clipAction(clip));
     }
+    const hitAction=actions.get('Hit_A')!;
+    hitAction.setLoop(THREE.LoopOnce,1);
+    hitAction.clampWhenFinished=true;
     let activeName='Idle_A';
     actions.get(activeName)!.play();
-    const play=(name:string,fade=.18)=>{
+    const play=(name:string,fade=.18,force=false)=>{
       const next=actions.get(name);
-      if(!next||name===activeName)return;
+      if(!next||(!force&&name===activeName))return;
       next.reset().fadeIn(fade).play();
       actions.get(activeName)?.crossFadeTo(next,fade,false);
       activeName=name;
@@ -82,7 +85,7 @@ export async function attachKayKitHeroRig(
         mixer.update(deltaSeconds);
         if(activeName==='Hit_A'&&!actions.get('Hit_A')?.isRunning())play(moving?'Walking_A':'Idle_A');
       },
-      playHit:()=>play('Hit_A',.08)
+      playHit:()=>play('Hit_A',.08,true)
     };
   }catch(error){
     document.documentElement.dataset[team==='radiant'?'radiantRig':'direRig']='fallback';
