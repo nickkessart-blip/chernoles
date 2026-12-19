@@ -23,7 +23,7 @@ let cameraLocked=true;
 camera.position.copy(cameraFocus).add(cameraOffset);camera.lookAt(cameraFocus);
 
 const frustumRaycaster=new THREE.Raycaster();
-const groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+const cameraGroundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
 const frustumCorners=[new THREE.Vector2(-1,-1),new THREE.Vector2(-1,1),new THREE.Vector2(1,-1),new THREE.Vector2(1,1)];
 function calculateCameraBounds(){
   const viewCamera=camera.clone();viewCamera.position.copy(cameraOffset);viewCamera.lookAt(0,0,0);viewCamera.updateMatrixWorld(true);
@@ -228,7 +228,7 @@ function collides(x:number,z:number,radius:number):boolean{
 const moveDirection=new THREE.Vector3(),moveTarget=new THREE.Vector3();
 let route:NavigationPoint[]=[];let routeIndex=0;let isMoving=false;let stallTimer=0;
 const heroRadius=.62,botRadius=.68;
-const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),clickGroundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
 function issueMove(x:number,z:number){
   const destination={x:THREE.MathUtils.clamp(x,MAP_BOUNDS.minX+2,MAP_BOUNDS.maxX-2),z:THREE.MathUtils.clamp(z,MAP_BOUNDS.minZ+2,MAP_BOUNDS.maxZ-2)};
   route=findPath({x:player.position.x,z:player.position.z},destination,MAP_BOUNDS,(px,pz)=>collides(px,pz,heroRadius+1.05),1.5);
@@ -243,7 +243,7 @@ renderer.domElement.addEventListener('pointerdown',event=>{
   pointer.x=x/r.width*2-1;pointer.y=-(y/r.height)*2+1;
   raycaster.setFromCamera(pointer,camera);
   const hit=new THREE.Vector3();
-  if(raycaster.ray.intersectPlane(groundPlane,hit)&&hero.alive&&!gameOver)issueMove(hit.x,hit.z);
+  if(raycaster.ray.intersectPlane(clickGroundPlane,hit)&&hero.alive&&!gameOver)issueMove(hit.x,hit.z);
 });
 
 function laneBuildingTarget(attackingTeam:TeamId,laneId:LaneId):StructureState|undefined{
