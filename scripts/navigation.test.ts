@@ -14,8 +14,8 @@ test('A* routes around a forest wall through its open gap', () => {
 
 test('A* does not cut diagonally through two blocked corner cells', () => {
   const blocked = (x: number, z: number) =>
-    (x === 1.5 && z === 0.5) || (x === 0.5 && z === 1.5);
-  const route = findPath({ x: 0.5, z: 0.5 }, { x: 1.5, z: 1.5 }, bounds, blocked, 1);
+    (x === 2.5 && z === 1.5) || (x === 1.5 && z === 2.5);
+  const route = findPath({ x: 1.5, z: 1.5 }, { x: 2.5, z: 2.5 }, bounds, blocked, 1);
   assert.ok(route.length > 1, 'route must go around the blocked diagonal corner');
 });
 
