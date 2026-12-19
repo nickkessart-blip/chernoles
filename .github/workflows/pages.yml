@@ -26,8 +26,8 @@ jobs:
           node-version: 20
       - name: Install dependencies
         run: npm install
-      - name: Security audit (critical vulnerabilities)
-        run: npm audit --audit-level=critical
+      - name: Security audit (all vulnerabilities)
+        run: npm audit
       - name: Build game
         run: npm run build
       - name: Upload Pages artifact
