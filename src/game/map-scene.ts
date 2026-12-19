@@ -141,7 +141,7 @@ function addFortress(scene:THREE.Scene,team:TeamId,buildings:StructureState[]):v
     buildings.push(createBuilding(scene,{id:team+'-ancient-tower-'+i,team,kind:'ancient-tower',position:pos}));
   }
   for(const lane of LANES){
-    const t=team==='radiant'?.94:.06,pos=getPointOnPolyline(lane.points,t);
+    const t=team==='radiant'?.06:.94,pos=getPointOnPolyline(lane.points,t);
     const a=lane.points[Math.max(0,Math.floor(t*(lane.points.length-1)))];
     const b=lane.points[Math.min(lane.points.length-1,Math.floor(t*(lane.points.length-1))+1)];
     const length=Math.hypot(b.x-a.x,b.z-a.z)||1,normal={x:-(b.z-a.z)/length,z:(b.x-a.x)/length};
