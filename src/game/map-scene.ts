@@ -338,7 +338,7 @@ function addFortress(scene:THREE.Scene,team:TeamId,buildings:StructureState[],co
   getBaseAncientTowerPositions(team).forEach((position,index)=>{
     buildings.push(createBuilding(scene,{id:team+'-ancient-tower-'+index,team,kind:'ancient-tower',position},colliders));
   });
-  const baseProgress=team==='radiant'?.06:.94;
+  const baseProgress=team==='radiant'?.08:.92;
   for(const barracks of getBaseBarracksPositions(team)){
     buildings.push(createBuilding(scene,{id:team+'-'+barracks.laneId+'-barracks-'+(barracks.side<0?0:1),team,kind:'barracks',laneId:barracks.laneId,tier:0,progress:baseProgress,position:barracks.position},colliders));
   }
