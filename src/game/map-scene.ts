@@ -31,25 +31,25 @@ function makeCircle(scene:THREE.Scene,name:string,center:MapPoint,rx:number,rz:n
   mesh.position.set(center.x,y,center.z);scene.add(mesh);return mesh;
 }
 
-function collectTreePositions():Array<MapPoint&{r:number;scale:number}>{
+export function collectTreePositions():Array<MapPoint&{r:number;scale:number}>{
   const result:Array<MapPoint&{r:number;scale:number}>=[];
   let seed=0x4c1f23;
   const random=()=>{seed=(seed*1664525+1013904223)>>>0;return seed/0x100000000;};
   for(const zone of FOREST_ZONES){
-    for(let x=zone.center.x-zone.radiusX;x<=zone.center.x+zone.radiusX;x+=3.8){
-      for(let z=zone.center.z-zone.radiusZ;z<=zone.center.z+zone.radiusZ;z+=3.8){
+    for(let x=zone.center.x-zone.radiusX;x<=zone.center.x+zone.radiusX;x+=2.9){
+      for(let z=zone.center.z-zone.radiusZ;z<=zone.center.z+zone.radiusZ;z+=2.9){
         const point={x:x+(random()-0.5)*1.5,z:z+(random()-0.5)*1.5};
         const nx=(point.x-zone.center.x)/zone.radiusX,nz=(point.z-zone.center.z)/zone.radiusZ;
-        if(nx*nx+nz*nz>0.88)continue;
-        if(LANES.some(l=>distanceToPolyline(point,l.points)<l.width*0.5+3.3))continue;
-        if(JUNGLE_PATHS.some(path=>distanceToPolyline(point,path.points)<path.width*0.5+3.1))continue;
-        if(distanceToPolyline(point,RIVER_PATH)<RIVER_WIDTH*0.5+5.5)continue;
-        if(NEUTRAL_CAMPS.some(c=>Math.hypot(point.x-c.position.x,point.z-c.position.z)<c.clearingRadius+5.2))continue;
-        if(OBJECTIVE_SITES.some(s=>Math.hypot(point.x-s.position.x,point.z-s.position.z)<10))continue;
-        if(WATCH_SITES.some(s=>Math.hypot(point.x-s.x,point.z-s.z)<6.5))continue;
-        if(BRIDGES.some(b=>Math.hypot(point.x-b.x,point.z-b.z)<8))continue;
+        if(nx*nx+nz*nz>0.96)continue;
+        if(LANES.some(l=>distanceToPolyline(point,l.points)<l.width*0.5+2.8))continue;
+        if(JUNGLE_PATHS.some(path=>distanceToPolyline(point,path.points)<path.width*0.5+1.6))continue;
+        if(distanceToPolyline(point,RIVER_PATH)<RIVER_WIDTH*0.5+4)continue;
+        if(NEUTRAL_CAMPS.some(c=>Math.hypot(point.x-c.position.x,point.z-c.position.z)<c.clearingRadius+3.0))continue;
+        if(OBJECTIVE_SITES.some(s=>Math.hypot(point.x-s.position.x,point.z-s.position.z)<9))continue;
+        if(WATCH_SITES.some(s=>Math.hypot(point.x-s.x,point.z-s.z)<4.5))continue;
+        if(BRIDGES.some(b=>Math.hypot(point.x-b.x,point.z-b.z)<6))continue;
         if(Object.values(MAP_BASES).some(b=>Math.hypot(point.x-b.position.x,point.z-b.position.z)<17))continue;
-        if(TOWER_ANCHORS.some(t=>Math.hypot(point.x-t.position.x,point.z-t.position.z)<5.8))continue;
+        if(TOWER_ANCHORS.some(t=>Math.hypot(point.x-t.position.x,point.z-t.position.z)<4.3))continue;
         const scale=0.82+random()*0.5;
         result.push({x:point.x,z:point.z,r:0.74*scale,scale});
       }
