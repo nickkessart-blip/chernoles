@@ -103,3 +103,14 @@
 - `LICENSE_VERIFIED` — условия конкретного файла проверены и сохранены.
 - `IMPORTED` — файл импортирован и технически проверен.
 - `REJECTED` — не подходит по лицензии или техническим параметрам.
+
+
+
+## Импортированные игровые модели (2026-12-19)
+
+| Файл в ЧЕРНОЛЕСЕ | Исходный пакет | Лицензия | Использование |
+|---|---|---|---|
+| `public/assets/kaykit-forest.glb` | [KayKit Forest Nature](https://kaylousberg.itch.io/kaykit-forest) от Kay Lousberg | CC0 1.0 | Шесть выбранных tree variants, один материал; инстансинг, sway shader, procedural fallback. |
+| `public/assets/kaykit-crew.glb` | [KayKit Character Animations](https://kaylousberg.itch.io/kaykit-character-animations) от Kay Lousberg | CC0 1.0 | Общий humanoid rig и набор клипов Idle/Walk/Run/Hit для Следопыта и Кощея. |
+
+Обе GLB-поставки скопированы из опубликованных производных сборок, где upstream credits явно указывают исходные KayKit CC0 1.0 наборы. Файл credits находится в `public/assets/THIRD_PARTY_ASSET_CREDITS.md`. Включённые модели — базовые placeholders на production rigs; уникальная скульптура, броня и индивидуальные skeletons персонажей ещё потребуются.
