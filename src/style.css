@@ -4,3 +4,6 @@
 .camera-mode:hover{background:rgba(51,62,43,.96);border-color:rgba(220,194,132,.72)}
 .camera-mode:focus-visible{outline:2px solid #d5bd85;outline-offset:3px}
 @media(max-width:760px){.topbar{gap:8px}.objective{display:none}.camera-mode{font-size:9px;padding:8px 9px}}
+
+/* The live health meter is kept when the HUD text refreshes. */
+.stats em{background:linear-gradient(90deg,#9b3d31 var(--health-fill,100%),#292321 var(--health-fill,100%))}

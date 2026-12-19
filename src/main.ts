@@ -10,6 +10,9 @@ const nightColor = new THREE.Color(0x101715);
 scene.background = backgroundColor;
 scene.fog = new THREE.FogExp2(dayColor.clone(), 0.018);
 
+// Hero movement and free-camera limits share the same playable rectangle.
+const PLAYFIELD_BOUNDS = { minX: -16, maxX: 16, minZ: -25, maxZ: 25 };
+
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
 const cameraOffset = new THREE.Vector3(0, 29, 24);
 const cameraFocus = new THREE.Vector3(0, 0, 0);
@@ -18,6 +21,60 @@ let cameraLocked = true;
 const edgePanPointer = { x: 0, y: 0, inside: false };
 camera.position.copy(cameraOffset);
 camera.lookAt(cameraFocus);
+
+const cameraBoundsRaycaster = new THREE.Raycaster();
+const cameraBoundsGround = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
+const cameraFrustumCorners = [
+  new THREE.Vector2(-1, -1),
+  new THREE.Vector2(-1, 1),
+  new THREE.Vector2(1, -1),
+  new THREE.Vector2(1, 1)
+];
+
+function calculateCameraFocusBounds() {
+  // Project the four viewport corners onto the ground from the actual camera angle.
+  const boundsCamera = camera.clone();
+  boundsCamera.position.copy(cameraOffset);
+  boundsCamera.lookAt(0, 0, 0);
+  boundsCamera.updateMatrixWorld(true);
+
+  let minViewX = Infinity;
+  let maxViewX = -Infinity;
+  let minViewZ = Infinity;
+  let maxViewZ = -Infinity;
+
+  for (const corner of cameraFrustumCorners) {
+    cameraBoundsRaycaster.setFromCamera(corner, boundsCamera);
+    const groundPoint = cameraBoundsRaycaster.ray.intersectPlane(
+      cameraBoundsGround,
+      new THREE.Vector3()
+    );
+    if (!groundPoint) {
+      return { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
+    }
+    minViewX = Math.min(minViewX, groundPoint.x);
+    maxViewX = Math.max(maxViewX, groundPoint.x);
+    minViewZ = Math.min(minViewZ, groundPoint.z);
+    maxViewZ = Math.max(maxViewZ, groundPoint.z);
+  }
+
+  const fitAxis = (mapMin: number, mapMax: number, viewMin: number, viewMax: number) => {
+    const min = mapMin - viewMin;
+    const max = mapMax - viewMax;
+    // If the viewport is larger than the playable area, keep it centered on that axis.
+    if (min > max) {
+      const center = (min + max) / 2;
+      return { min: center, max: center };
+    }
+    return { min, max };
+  };
+
+  const x = fitAxis(PLAYFIELD_BOUNDS.minX, PLAYFIELD_BOUNDS.maxX, minViewX, maxViewX);
+  const z = fitAxis(PLAYFIELD_BOUNDS.minZ, PLAYFIELD_BOUNDS.maxZ, minViewZ, maxViewZ);
+  return { minX: x.min, maxX: x.max, minZ: z.min, maxZ: z.max };
+}
+
+let cameraFocusBounds = calculateCameraFocusBounds();
 
 let renderer: THREE.WebGLRenderer;
 try {
@@ -239,8 +296,8 @@ function updateCameraButton() {
     : 'Веди курсор к краям игрового поля, чтобы перемещать камеру. Нажми, чтобы вернуться к герою.';
 }
 function toggleCameraMode() {
+  // The locked follow loop eases the focus back to the hero without snapping the view.
   cameraLocked = !cameraLocked;
-  if (cameraLocked) cameraFocus.copy(player.position);
   updateCameraButton();
 }
 cameraButton?.addEventListener('click', toggleCameraMode);
@@ -312,7 +369,15 @@ slash.visible = false;
 player.add(slash);
 
 function updateCombatHud() {
-  if (healthLabel) healthLabel.textContent = `Здоровье ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth} · дальность удара ${heroCombat.stats.attackRange.toFixed(1)}`;
+  if (healthLabel) {
+    const healthPercent = THREE.MathUtils.clamp(
+      heroCombat.stats.health / heroCombat.stats.maxHealth,
+      0,
+      1
+    ) * 100;
+    healthLabel.innerHTML = `Здоровье <em></em> ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth} · дальность удара ${heroCombat.stats.attackRange.toFixed(1)}`;
+    healthLabel.querySelector<HTMLElement>('em')?.style.setProperty('--health-fill', `${healthPercent}%`);
+  }
   if (hint) hint.textContent = !heroCombat.alive
     ? `Герой пал · возрождение через ${Math.max(0, heroRespawnTimer).toFixed(1)} сек.`
     : enemyCombat.alive
@@ -362,7 +427,7 @@ const heroRadius = 0.62;
 const enemyRadius = 0.68;
 
 function collides(x: number, z: number, radius: number, ignoreEnemy = false): boolean {
-  if (Math.abs(x) > 16 || Math.abs(z) > 25) return true;
+  if (x < PLAYFIELD_BOUNDS.minX || x > PLAYFIELD_BOUNDS.maxX || z < PLAYFIELD_BOUNDS.minZ || z > PLAYFIELD_BOUNDS.maxZ) return true;
   for (const obstacle of treeColliders) {
     const dx = x - obstacle.x;
     const dz = z - obstacle.z;
@@ -511,8 +576,8 @@ function animate() {
       cameraFocus.z += (panZ / panLength) * edgePanSpeed * dt;
     }
   }
-  cameraFocus.x = THREE.MathUtils.clamp(cameraFocus.x, -25, 25);
-  cameraFocus.z = THREE.MathUtils.clamp(cameraFocus.z, -25, 25);
+  cameraFocus.x = THREE.MathUtils.clamp(cameraFocus.x, cameraFocusBounds.minX, cameraFocusBounds.maxX);
+  cameraFocus.z = THREE.MathUtils.clamp(cameraFocus.z, cameraFocusBounds.minZ, cameraFocusBounds.maxZ);
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
   camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-dt * 7));
   camera.lookAt(cameraFocus);
@@ -524,5 +589,6 @@ animate();
 window.addEventListener('resize', () => {
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  cameraFocusBounds = calculateCameraFocusBounds();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
