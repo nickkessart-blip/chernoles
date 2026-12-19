@@ -138,7 +138,7 @@ export function getBaseAncientPosition(team: TeamId): MapPoint {
 }
 
 export function getBaseBarracksPositions(team: TeamId): Array<{ laneId: LaneId; side: -1 | 1; position: MapPoint }> {
-  const progress = team === 'radiant' ? 0.06 : 0.94;
+  const progress = team === 'radiant' ? 0.08 : 0.92;
   const territory = team === 'radiant' ? { x: -1, z: 1 } : { x: 1, z: -1 };
   return LANES.flatMap(lane => {
     const center = getPointOnPolyline(lane.points, progress);
