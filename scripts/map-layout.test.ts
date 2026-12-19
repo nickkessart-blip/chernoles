@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BRIDGES, buildLaneRibbon, FOREST_ZONES, JUNGLE_PATHS, LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, RIVER_PATH, TOWER_ANCHORS, getBaseAncientPosition, getBaseAncientTowerPositions, getBaseBarracksPositions, getBaseHeroSpawnPosition, isRiverBlocked, distanceToPolyline } from '../src/game/map-layout.ts';
+import { BRIDGES, buildLaneRibbon, FOREST_ZONES, JUNGLE_PATHS, LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, RIVER_PATH, TOWER_ANCHORS, getBaseAncientPosition, getBaseAncientTowerPositions, getBaseBarracksPositions, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, distanceToPolyline } from '../src/game/map-layout.ts';
 import { collectTreePositions } from '../src/game/map-scene.ts';
+import { findPath } from '../src/game/navigation.ts';
 
 test('the playable field is a 160 by 160 world-unit arena', () => {
   assert.equal(MAP_BOUNDS.maxX - MAP_BOUNDS.minX, 160);
@@ -94,5 +95,28 @@ test('both base spawn pads keep a safe exit corridor clear of barracks and core 
     }
     const ancient = getBaseAncientPosition(team);
     assert.ok(Math.hypot(spawn.x - ancient.x, spawn.z - ancient.z) > 5.2 + heroRadius + pathPadding);
+  }
+});
+
+
+test('both teams have a navigable A* route from the hero spawn through the base exit', () => {
+  const heroRadius = 0.62;
+  const pathPadding = 1.05;
+  const middle = LANES.find(lane => lane.id === 'middle');
+  assert.ok(middle, 'middle lane must exist');
+  for (const team of ['radiant', 'dire'] as const) {
+    const obstacles = [
+      ...getBaseBarracksPositions(team).map(item => ({ ...item.position, r: 3.2 })),
+      ...getBaseAncientTowerPositions(team).map(position => ({ ...position, r: 1.9 })),
+      { ...getBaseAncientPosition(team), r: 5.2 },
+      ...TOWER_ANCHORS.map(tower => ({ ...tower.position, r: 1.55 }))
+    ];
+    const blocked = (x: number, z: number) => obstacles.some(obstacle =>
+      Math.hypot(x - obstacle.x, z - obstacle.z) < obstacle.r + heroRadius + pathPadding
+    );
+    const start = getBaseHeroSpawnPosition(team);
+    const goal = getPointOnPolyline(middle.points, team === 'radiant' ? 0.16 : 0.84);
+    const route = findPath(start, goal, MAP_BOUNDS, blocked, 1.5);
+    assert.ok(route.length > 0, team + ' hero must be able to leave base and reach the middle lane');
   }
 });
