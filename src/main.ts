@@ -4,11 +4,13 @@ import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHea
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(0x101715);
-scene.fog = new THREE.FogExp2(0x101715, 0.027);
+const dayColor = new THREE.Color(0x536451);
+const nightColor = new THREE.Color(0x101715);
+scene.background = dayColor.clone();
+scene.fog = new THREE.FogExp2(dayColor.clone(), 0.018);
 
-const camera = new THREE.OrthographicCamera(-18, 18, 12, -12, 0.1, 120);
-camera.position.set(22, 27, 22);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
+camera.position.set(0, 29, 24);
 camera.lookAt(0, 0, 0);
 
 let renderer: THREE.WebGLRenderer;
@@ -18,20 +20,22 @@ try {
   app.innerHTML = '<div style="padding:40px;color:#ddd">Не удалось создать WebGL2 renderer. Для этого прототипа требуется браузер и видеокарта с поддержкой WebGL2.</div>';
   throw new Error('WebGL2 renderer unavailable');
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
 renderer.setSize(window.innerWidth, window.innerHeight);
 renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.prepend(renderer.domElement);
+renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
 
-scene.add(new THREE.HemisphereLight(0x8c9a91, 0x17130f, 1.35));
-const moon = new THREE.DirectionalLight(0xb5c4c0, 1.1);
-moon.position.set(-8, 18, 7);
-scene.add(moon);
+const ambient = new THREE.HemisphereLight(0xb9c9b0, 0x34372c, 1.55);
+scene.add(ambient);
+const sun = new THREE.DirectionalLight(0xffe6bd, 1.35);
+sun.position.set(-10, 22, 8);
+scene.add(sun);
 
 const ground = new THREE.Mesh(
   new THREE.PlaneGeometry(90, 90),
-  new THREE.MeshStandardMaterial({ color: 0x252b25, roughness: 1 })
+  new THREE.MeshStandardMaterial({ color: 0x53604a, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.08;
@@ -39,18 +43,18 @@ scene.add(ground);
 
 const path = new THREE.Mesh(
   new THREE.PlaneGeometry(8, 58),
-  new THREE.MeshStandardMaterial({ color: 0x39352d, roughness: 1 })
+  new THREE.MeshStandardMaterial({ color: 0x625746, roughness: 1 })
 );
 path.rotation.x = -Math.PI / 2;
 path.position.set(0, -0.045, 0);
 scene.add(path);
 
 const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness });
-const trunkMat = mat(0x30251e);
-const pineMat = mat(0x17231e);
-const deadMat = mat(0x77766b);
-const stoneMat = mat(0x454943);
-const rootMat = mat(0x29251d);
+const trunkMat = mat(0x493326);
+const pineMat = mat(0x263c2d);
+const deadMat = mat(0x858879);
+const stoneMat = mat(0x62685a);
+const treeColliders: Array<{ x: number; z: number; r: number }> = [];
 
 function addTree(x: number, z: number, dead = false, scale = 1) {
   const group = new THREE.Group();
@@ -74,6 +78,7 @@ function addTree(x: number, z: number, dead = false, scale = 1) {
   group.position.set(x, 0, z);
   group.scale.setScalar(scale);
   scene.add(group);
+  treeColliders.push({ x, z, r: 0.62 * scale });
 }
 
 function addStone(x: number, z: number, scale = 1) {
@@ -81,6 +86,7 @@ function addStone(x: number, z: number, scale = 1) {
   rock.position.set(x, 0.45 * scale, z);
   rock.scale.set(1.1 * scale, 0.75 * scale, 0.9 * scale);
   scene.add(rock);
+  treeColliders.push({ x, z, r: 0.55 * scale });
 }
 
 for (let i = 0; i < 18; i++) {
@@ -88,59 +94,79 @@ for (let i = 0; i < 18; i++) {
   addTree(-9 - (i % 3) * 1.5, z, i % 5 === 0, 0.85 + (i % 4) * 0.12);
   addTree(9 + (i % 4) * 1.2, z + 0.7, i % 6 === 0, 0.9 + (i % 3) * 0.16);
 }
-for (let i = 0; i < 16; i++) {
-  addStone(-6 + (i % 4) * 3.8, -15 + Math.floor(i / 4) * 9, 0.55 + (i % 3) * 0.18);
-}
+for (let i = 0; i < 16; i++) addStone(-6 + (i % 4) * 3.8, -15 + Math.floor(i / 4) * 9, 0.55 + (i % 3) * 0.18);
 
-// Ruined roadside shrine placeholder
+// Forest-creep camp: a distinct wet clearing beyond the main lane.
+const camp = new THREE.Mesh(
+  new THREE.CircleGeometry(7.2, 28),
+  new THREE.MeshStandardMaterial({ color: 0x344c3b, roughness: 1, transparent: true, opacity: 0.88 })
+);
+camp.rotation.x = -Math.PI / 2;
+camp.position.set(10, -0.015, -9);
+scene.add(camp);
+const bogWaterMat = new THREE.MeshStandardMaterial({ color: 0x263f3b, roughness: 0.28, metalness: 0.12 });
+for (const [x, z, sx, sz] of [[7.5, -12, 1.8, 1.1], [12.5, -6.5, 1.5, 0.8], [13.1, -12, 1.1, 0.7]] as number[][]) {
+  const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 16), bogWaterMat);
+  pool.rotation.x = -Math.PI / 2;
+  pool.scale.set(sx, sz, 1);
+  pool.position.set(x, 0.015, z);
+  scene.add(pool);
+}
+for (let i = 0; i < 8; i++) addTree(10 + Math.cos(i * Math.PI / 4) * 7.7, -9 + Math.sin(i * Math.PI / 4) * 7.7, i % 3 === 0, 0.72);
+
+// Ruined shrine and warm local light.
 const shrine = new THREE.Group();
-const altar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 1.2), mat(0x38342c));
+const altar = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.55, 1.2), mat(0x51483a));
 altar.position.y = 0.28;
 shrine.add(altar);
-const idol = new THREE.Mesh(new THREE.ConeGeometry(0.62, 2.1, 5), mat(0x332a23));
+const idol = new THREE.Mesh(new THREE.ConeGeometry(0.62, 2.1, 5), mat(0x41362b));
 idol.position.y = 1.55;
 shrine.add(idol);
-const candle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 5), new THREE.MeshBasicMaterial({ color: 0xd18a43 }));
+const candle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffc06a }));
 candle.position.set(0.75, 0.9, 0.1);
 shrine.add(candle);
 shrine.position.set(5.2, 0, -5);
 scene.add(shrine);
+const shrineLight = new THREE.PointLight(0xffa653, 2.1, 10, 2);
+shrineLight.position.set(5.9, 2.2, -5);
+scene.add(shrineLight);
 
-// Player placeholder: dark cloak body, hood and weapon.
+// Player placeholder.
 const player = new THREE.Group();
-const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.48, 0.85, 3, 6), mat(0x35312b));
+const heroBodyMat = mat(0x555044);
+const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.48, 0.85, 3, 6), heroBodyMat);
 body.position.y = 0.95;
 player.add(body);
-const hood = new THREE.Mesh(new THREE.SphereGeometry(0.38, 7, 6), mat(0x171817));
+const hood = new THREE.Mesh(new THREE.SphereGeometry(0.38, 7, 6), mat(0x252822));
 hood.position.set(0, 1.78, 0.08);
 player.add(hood);
-const axe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.16), mat(0x51483a));
+const axe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.16), mat(0x716044));
 axe.position.set(0.62, 1.05, 0);
 axe.rotation.z = -0.3;
 player.add(axe);
-const selection = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.82, 24), new THREE.MeshBasicMaterial({ color: 0x9b8a5c, side: THREE.DoubleSide }));
+const selection = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.82, 24), new THREE.MeshBasicMaterial({ color: 0xd5c18b, side: THREE.DoubleSide }));
 selection.rotation.x = -Math.PI / 2;
 selection.position.y = 0.025;
 player.add(selection);
 player.position.set(-2.2, 0, 5);
 scene.add(player);
 
-// First hostile target: a low-poly forest revenant placeholder.
+// Enemy camp target.
 const enemy = new THREE.Group();
-const enemyBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 0.8, 3, 6), mat(0x26302b));
+const enemyBodyMat = new THREE.MeshStandardMaterial({ color: 0x34483d, roughness: 0.9, emissive: 0x000000 });
+const enemyBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 0.8, 3, 6), enemyBodyMat);
 enemyBody.position.y = 0.9;
 enemy.add(enemyBody);
-const enemyHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 7, 6), mat(0x111815));
+const enemyHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 7, 6), mat(0x20271f));
 enemyHead.position.set(0, 1.65, 0.05);
 enemy.add(enemyHead);
-const enemyGlow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), new THREE.MeshBasicMaterial({ color: 0x9d4b37 }));
+const enemyGlow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), new THREE.MeshBasicMaterial({ color: 0xc36a43 }));
 enemyGlow.position.set(0.17, 1.7, 0.31);
 enemy.add(enemyGlow);
-const enemyRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.84, 24), new THREE.MeshBasicMaterial({ color: 0x713b32, side: THREE.DoubleSide }));
-enemyRing.rotation.x = -Math.PI / 2;
-enemyRing.position.y = 0.025;
-enemy.add(enemyRing);
-enemy.position.set(2.2, 0, -2.2);
+const enemyLight = new THREE.PointLight(0x9b6244, 1.2, 5, 2);
+enemyLight.position.set(0, 1.6, 0);
+enemy.add(enemyLight);
+enemy.position.set(10, 0, -9);
 scene.add(enemy);
 
 const heroCombat = createCombatant({
@@ -153,16 +179,46 @@ const enemyCombat = createCombatant({
 });
 const healthLabel = document.querySelector('.stats span');
 const hint = document.querySelector('.hint');
+const objective = document.querySelector('.objective');
 let enemyRespawnTimer = 0;
 let heroRespawnTimer = 0;
-let heroAttackFlash = 0;
+let attackFlashTimer = 0;
+let enemyHitTimer = 0;
 const heroSpawn = new THREE.Vector3(-2.2, 0, 5);
+
+const heroRange = new THREE.Mesh(
+  new THREE.RingGeometry(heroCombat.stats.attackRange - 0.045, heroCombat.stats.attackRange, 48),
+  new THREE.MeshBasicMaterial({ color: 0xf0c66f, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
+);
+heroRange.rotation.x = -Math.PI / 2;
+heroRange.position.y = 0.045;
+heroRange.visible = false;
+player.add(heroRange);
+const enemyRange = new THREE.Mesh(
+  new THREE.RingGeometry(enemyCombat.stats.attackRange - 0.04, enemyCombat.stats.attackRange, 40),
+  new THREE.MeshBasicMaterial({ color: 0xd66a52, side: THREE.DoubleSide, transparent: true, opacity: 0.58, depthWrite: false })
+);
+enemyRange.rotation.x = -Math.PI / 2;
+enemyRange.position.y = 0.04;
+enemyRange.visible = true;
+enemy.add(enemyRange);
+
+// A short, visible weapon sweep when the hero lands a hit.
+const slash = new THREE.Mesh(
+  new THREE.TorusGeometry(0.92, 0.075, 5, 18, Math.PI * 1.15),
+  new THREE.MeshBasicMaterial({ color: 0xffd18a, transparent: true, opacity: 0.95 })
+);
+slash.position.set(0.85, 1.25, 0.25);
+slash.rotation.set(0.2, 0, -0.55);
+slash.visible = false;
+player.add(slash);
+
 function updateCombatHud() {
-  if (healthLabel) healthLabel.textContent = `Здоровье ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth}`;
+  if (healthLabel) healthLabel.textContent = `Здоровье ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth} · дальность удара ${heroCombat.stats.attackRange.toFixed(1)}`;
   if (hint) hint.textContent = !heroCombat.alive
     ? `Герой пал · возрождение через ${Math.max(0, heroRespawnTimer).toFixed(1)} сек.`
     : enemyCombat.alive
-      ? `Нечисть: ${Math.ceil(enemyCombat.stats.health)} / ${enemyCombat.stats.maxHealth} HP · ПРОБЕЛ — удар`
+      ? `Лесная нечисть: ${Math.ceil(enemyCombat.stats.health)} / ${enemyCombat.stats.maxHealth} HP · ПКМ — движение · ПРОБЕЛ — удар`
       : 'Противник повержен · возродится через несколько секунд';
 }
 updateCombatHud();
@@ -173,11 +229,15 @@ window.addEventListener('keydown', (event) => {
   if (!heroCombat.alive) return;
   const distance = player.position.distanceTo(enemy.position);
   if (!canAttack(heroCombat, enemyCombat, distance)) {
-    if (hint) hint.textContent = 'Подойди ближе к нечисти, чтобы ударить';
+    if (hint) hint.textContent = 'Подойди ближе: радиус удара показан золотым кольцом';
     return;
   }
   beginAttack(heroCombat);
   dealPhysicalDamage(enemyCombat, heroCombat.stats.attackDamage);
+  slash.visible = true;
+  attackFlashTimer = 0.2;
+  enemyBodyMat.emissive.setHex(0x8c321f);
+  enemyHitTimer = 0.18;
   if (!enemyCombat.alive) {
     enemy.visible = false;
     enemyRespawnTimer = 5;
@@ -185,13 +245,12 @@ window.addEventListener('keydown', (event) => {
   updateCombatHud();
 });
 
-
 const destinationMarker = new THREE.Mesh(
   new THREE.RingGeometry(0.35, 0.48, 24),
-  new THREE.MeshBasicMaterial({ color: 0xb9a16d, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
+  new THREE.MeshBasicMaterial({ color: 0xe4c17b, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
 );
 destinationMarker.rotation.x = -Math.PI / 2;
-destinationMarker.position.y = 0.035;
+destinationMarker.position.y = 0.055;
 destinationMarker.visible = false;
 scene.add(destinationMarker);
 
@@ -201,28 +260,72 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const target = new THREE.Vector3();
 const moveDirection = new THREE.Vector3();
 let moving = false;
+const heroRadius = 0.62;
+const enemyRadius = 0.68;
+
+function collides(x: number, z: number, radius: number, ignoreEnemy = false): boolean {
+  if (Math.abs(x) > 16 || Math.abs(z) > 25) return true;
+  for (const obstacle of treeColliders) {
+    const dx = x - obstacle.x;
+    const dz = z - obstacle.z;
+    if (dx * dx + dz * dz < (radius + obstacle.r) ** 2) return true;
+  }
+  if (!ignoreEnemy && enemyCombat.alive) {
+    const dx = x - enemy.position.x;
+    const dz = z - enemy.position.z;
+    if (dx * dx + dz * dz < (radius + enemyRadius) ** 2) return true;
+  }
+  return false;
+}
 
 renderer.domElement.addEventListener('pointerdown', (event) => {
+  if (event.button !== 2) return;
+  event.preventDefault();
   const rect = renderer.domElement.getBoundingClientRect();
   pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
   const hit = new THREE.Vector3();
-  if (raycaster.ray.intersectPlane(groundPlane, hit)) {
+  if (raycaster.ray.intersectPlane(groundPlane, hit) && heroCombat.alive) {
     target.set(THREE.MathUtils.clamp(hit.x, -15, 15), 0, THREE.MathUtils.clamp(hit.z, -22, 22));
-    destinationMarker.position.set(target.x, 0.035, target.z);
+    destinationMarker.position.set(target.x, 0.055, target.z);
     destinationMarker.visible = true;
-    moving = heroCombat.alive;
+    moving = true;
   }
 });
 
 const clock = new THREE.Clock();
+let worldTime = 0;
+const dayDuration = 100;
+const daylight = new THREE.Color(0x536451);
+const night = new THREE.Color(0x101715);
+const dayFog = new THREE.Color(0x536451);
+const nightFog = new THREE.Color(0x101715);
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  worldTime = (worldTime + dt) % dayDuration;
+  const cycle = (Math.sin((worldTime / dayDuration) * Math.PI * 2 - Math.PI / 2) + 1) / 2;
+  const nightFactor = 1 - cycle;
+  scene.background!.copy(night).lerp(daylight, cycle);
+  scene.fog!.color.copy(nightFog).lerp(dayFog, cycle);
+  ambient.intensity = 0.48 + cycle * 1.05;
+  sun.intensity = 0.12 + cycle * 1.28;
+  shrineLight.intensity = 1.6 + nightFactor * 1.5;
+  enemyLight.intensity = 0.8 + nightFactor * 0.9;
+  if (objective) objective.innerHTML = `Лесные угодья <i></i> ${cycle > 0.42 ? 'День' : 'Ночь'}`;
+
   tickCombatant(heroCombat, dt);
   tickCombatant(enemyCombat, dt);
-  if (heroAttackFlash > 0) heroAttackFlash -= dt;
+  if (attackFlashTimer > 0) {
+    attackFlashTimer -= dt;
+    if (attackFlashTimer <= 0) slash.visible = false;
+  }
+  if (enemyHitTimer > 0) {
+    enemyHitTimer -= dt;
+    if (enemyHitTimer <= 0) enemyBodyMat.emissive.setHex(0x000000);
+  }
+
   if (!heroCombat.alive) {
     moving = false;
     destinationMarker.visible = false;
@@ -234,13 +337,13 @@ function animate() {
       updateCombatHud();
     }
   }
+
   if (!enemyCombat.alive) {
     enemyRespawnTimer -= dt;
     if (enemyRespawnTimer <= 0) {
-      enemyCombat.stats.health = enemyCombat.stats.maxHealth;
-      enemyCombat.alive = true;
+      restoreHealth(enemyCombat);
       enemy.visible = true;
-      enemy.position.set(2.2, 0, -2.2);
+      enemy.position.set(10, 0, -9);
       updateCombatHud();
     }
   } else if (heroCombat.alive) {
@@ -249,7 +352,10 @@ function animate() {
     const enemyDistance = toHero.length();
     if (enemyDistance > enemyCombat.stats.attackRange * 0.9) {
       toHero.normalize();
-      enemy.position.addScaledVector(toHero, enemyCombat.stats.moveSpeed * dt);
+      const nextX = enemy.position.x + toHero.x * enemyCombat.stats.moveSpeed * dt;
+      const nextZ = enemy.position.z + toHero.z * enemyCombat.stats.moveSpeed * dt;
+      if (!collides(nextX, enemy.position.z, enemyRadius, true)) enemy.position.x = nextX;
+      if (!collides(enemy.position.x, nextZ, enemyRadius, true)) enemy.position.z = nextZ;
       enemy.rotation.y = Math.atan2(toHero.x, toHero.z);
     } else if (canAttack(enemyCombat, heroCombat, enemyDistance)) {
       beginAttack(enemyCombat);
@@ -263,6 +369,7 @@ function animate() {
       updateCombatHud();
     }
   }
+
   if (moving && heroCombat.alive) {
     moveDirection.subVectors(target, player.position);
     moveDirection.y = 0;
@@ -272,8 +379,19 @@ function animate() {
       destinationMarker.visible = false;
     } else {
       moveDirection.normalize();
-      player.position.addScaledVector(moveDirection, Math.min(heroCombat.stats.moveSpeed * dt, distance));
+      const step = Math.min(heroCombat.stats.moveSpeed * dt, distance);
+      const nextX = player.position.x + moveDirection.x * step;
+      const nextZ = player.position.z + moveDirection.z * step;
+      let blocked = false;
+      if (!collides(nextX, player.position.z, heroRadius)) player.position.x = nextX;
+      else blocked = true;
+      if (!collides(player.position.x, nextZ, heroRadius)) player.position.z = nextZ;
+      else blocked = true;
       player.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
+      if (blocked && Math.abs(player.position.x - target.x) < 0.3 && Math.abs(player.position.z - target.z) < 0.3) {
+        moving = false;
+        destinationMarker.visible = false;
+      }
     }
   }
   renderer.render(scene, camera);
@@ -281,12 +399,7 @@ function animate() {
 animate();
 
 window.addEventListener('resize', () => {
-  const aspect = window.innerWidth / window.innerHeight;
-  const frustumHeight = 24;
-  camera.left = -frustumHeight * aspect / 2;
-  camera.right = frustumHeight * aspect / 2;
-  camera.top = frustumHeight / 2;
-  camera.bottom = -frustumHeight / 2;
+  camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
   renderer.setSize(window.innerWidth, window.innerHeight);
 });
