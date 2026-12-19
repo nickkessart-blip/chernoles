@@ -28,7 +28,7 @@ try{
  }));
  assert.match(state.title,/ЧЕРНОЛЕС/);
  assert.equal(state.webgl2,true,'WebGL2 must be available');
- assert.equal(state.hero,'Следопыт Межи');
+ assert.equal(state.hero,'СЛЕДОПЫТ МЕЖИ');
  assert.ok(state.minimap);
  await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('СЛЕДУЮЩАЯ ВОЛНА'),null,{timeout:1500});
  await page.keyboard.press('q');
@@ -38,7 +38,22 @@ try{
  assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true');
  await page.keyboard.press('Escape');
  await page.locator('[data-item="blade"]').click();
+ const startingPosition = await page.locator('#app').evaluate(el => ({
+  x: Number(el.dataset.heroX), z: Number(el.dataset.heroZ)
+ }));
  await page.locator('#app > canvas:not(#world-health-overlay)').click({button:'right',position:{x:650,y:440}});
+ await page.waitForFunction(({x,z}) => {
+  const app = document.querySelector('#app');
+  return Math.hypot(Number(app?.dataset.heroX)-x, Number(app?.dataset.heroZ)-z) > 0.35;
+ }, startingPosition, {timeout:5000});
+ const assetState = await page.evaluate(() => ({
+  forest: document.documentElement.dataset.forestAssets,
+  radiantRig: document.documentElement.dataset.radiantRig,
+  direRig: document.documentElement.dataset.direRig
+ }));
+ assert.equal(assetState.forest,'loaded','CC0 KayKit forest GLB must load');
+ assert.equal(assetState.radiantRig,'loaded','player rig and animations must load');
+ assert.equal(assetState.direRig,'loaded','enemy rig and animations must load');
  await page.setViewportSize({width:1024,height:768});
  await page.waitForFunction(()=>{const c=document.querySelector('#app > canvas:not(#world-health-overlay)');return c?.width===1024&&c?.height===768;});
  assert.deepEqual(pageErrors,[],'no uncaught page errors');
