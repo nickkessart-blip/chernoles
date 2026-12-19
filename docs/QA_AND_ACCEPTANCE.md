@@ -17,7 +17,7 @@ npm run build
 npm run preview
 ```
 
-Сборка должна завершиться без ошибок TypeScript, Vite и asset validation.
+Сборка должна завершиться без ошибок TypeScript, Vite и asset validation. `npm run test:navigation` проверяет обход препятствий, diagonal corner cutting, отсутствие пути и snap к доступной точке.
 
 ## 3. P0 smoke test
 
@@ -27,6 +27,7 @@ npm run preview
 - ПКМ по земле задаёт destination; контекстное меню не открывается.
 - Клик по HUD не задаёт движение.
 - Герой двигается и не застревает на декоративных камнях.
+- A* находит обход статических blocker-ов и не режет закрытые диагональные углы.
 - Камера locked следует за героем плавно.
 - C и HUD button переключают режим.
 - Free edge-pan работает у всех четырёх краёв и углов; диагональ нормализована.
