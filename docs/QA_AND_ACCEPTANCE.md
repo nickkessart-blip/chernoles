@@ -17,7 +17,7 @@ npm run build
 npm run preview
 ```
 
-Сборка должна завершиться без ошибок TypeScript, Vite и asset validation. `npm run test:navigation` проверяет обход препятствий, diagonal corner cutting, отсутствие пути и snap к доступной точке.
+Сборка должна завершиться без ошибок TypeScript, Vite и asset validation. `npm run test:navigation` проверяет обход препятствий, diagonal corner cutting, отсутствие пути и snap к доступной точке. `npm run test:map` проверяет три lane spline, общие anchors баз, различие маршрутов и корректность геометрии дорожных лент.
 
 ## 3. P0 smoke test
 
@@ -42,7 +42,8 @@ npm run preview
 
 ## 4. Карта P1 acceptance
 
-- Обе базы достижимы с трёх линий.
+- Три lane spline имеют общие anchors обеих баз; полноценная достижимость по collision-aware map graph ещё должна быть проверена.
+- Обе базы достижимы с трёх линий по фактической walkable геометрии.
 - Каждая линия непрерывна и имеет минимум один безопасный retreat path.
 - Ни один lane spline не пересекает blocker.
 - Лесные проходы имеют достаточную ширину для героя/крипов.
