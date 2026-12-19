@@ -108,20 +108,20 @@ function getTangent(points:readonly MapPoint[],progress:number):MapPoint {
   const length=Math.hypot(after.x-before.x,after.z-before.z)||1;
   return {x:(after.x-before.x)/length,z:(after.z-before.z)/length};
 }
-function towerPosition(lane:LaneDefinition,progress:number):MapPoint {
+function towerPosition(lane:LaneDefinition,progress:number,team:TeamId):MapPoint {
   const center=getPointOnPolyline(lane.points,progress),tangent=getTangent(lane.points,progress);
   const normal={x:-tangent.z,z:tangent.x};
-  const positive={x:center.x+normal.x*6.6,z:center.z+normal.z*6.6};
-  const negative={x:center.x-normal.x*6.6,z:center.z-normal.z*6.6};
-  return Math.hypot(positive.x,positive.z)<Math.hypot(negative.x,negative.z)?positive:negative;
+  const territory=team==='radiant'?{x:-1,z:1}:{x:1,z:-1};
+  const sign=normal.x*territory.x+normal.z*territory.z>=0?1:-1;
+  return {x:center.x+normal.x*sign*6.6,z:center.z+normal.z*sign*6.6};
 }
 export const TOWER_ANCHORS:readonly TowerAnchor[]=LANES.flatMap((lane)=>[
-  {id:lane.id+'-radiant-t1',laneId:lane.id,team:'radiant' as const,tier:1 as const,progress:0.16,position:towerPosition(lane,0.16)},
-  {id:lane.id+'-radiant-t2',laneId:lane.id,team:'radiant' as const,tier:2 as const,progress:0.31,position:towerPosition(lane,0.31)},
-  {id:lane.id+'-radiant-t3',laneId:lane.id,team:'radiant' as const,tier:3 as const,progress:0.45,position:towerPosition(lane,0.45)},
-  {id:lane.id+'-dire-t1',laneId:lane.id,team:'dire' as const,tier:1 as const,progress:0.84,position:towerPosition(lane,0.84)},
-  {id:lane.id+'-dire-t2',laneId:lane.id,team:'dire' as const,tier:2 as const,progress:0.69,position:towerPosition(lane,0.69)},
-  {id:lane.id+'-dire-t3',laneId:lane.id,team:'dire' as const,tier:3 as const,progress:0.55,position:towerPosition(lane,0.55)}
+  {id:lane.id+'-radiant-t1',laneId:lane.id,team:'radiant' as const,tier:1 as const,progress:0.45,position:towerPosition(lane,0.45,'radiant')},
+  {id:lane.id+'-radiant-t2',laneId:lane.id,team:'radiant' as const,tier:2 as const,progress:0.30,position:towerPosition(lane,0.30,'radiant')},
+  {id:lane.id+'-radiant-t3',laneId:lane.id,team:'radiant' as const,tier:3 as const,progress:0.15,position:towerPosition(lane,0.15,'radiant')},
+  {id:lane.id+'-dire-t1',laneId:lane.id,team:'dire' as const,tier:1 as const,progress:0.55,position:towerPosition(lane,0.55,'dire')},
+  {id:lane.id+'-dire-t2',laneId:lane.id,team:'dire' as const,tier:2 as const,progress:0.70,position:towerPosition(lane,0.70,'dire')},
+  {id:lane.id+'-dire-t3',laneId:lane.id,team:'dire' as const,tier:3 as const,progress:0.85,position:towerPosition(lane,0.85,'dire')}
 ]);
 export function isRiverBlocked(point:MapPoint,radius=0):boolean {
   const nearWater=distanceToPolyline(point,RIVER_PATH)<RIVER_WIDTH*0.5+radius;
