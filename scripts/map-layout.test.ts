@@ -34,12 +34,12 @@ test('each team has a connected forest path network and four neutral camps', () 
   for(const camp of NEUTRAL_CAMPS)assert.ok(JUNGLE_PATHS.some(path=>path.team===camp.team&&distanceToPolyline(camp.position,path.points)<20));
 });
 
-test('the river splits territories and can only be crossed at bridges', () => {
+test('the river is a shallow landmark and does not hard-block movement', () => {
   assert.ok(distanceToPolyline({x:0,z:0},RIVER_PATH)<0.01);
-  assert.equal(isRiverBlocked({x:10,z:10}),true);
-  assert.equal(isRiverBlocked(BRIDGES[1]),false);
-  assert.equal(isRiverBlocked({x:10,z:10},1),true);
-  assert.equal(isRiverBlocked({x:0,z:0},1),false);
+  assert.equal(BRIDGES.length,3);
+  assert.equal(isRiverBlocked({x:10,z:10}),false);
+  assert.equal(isRiverBlocked({x:10,z:10},1),false);
+  assert.equal(isRiverBlocked({x:-60,z:-60}),false);
 });
 
 test('tower placement defines three defensive tiers for every lane and side', () => {
