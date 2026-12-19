@@ -12,7 +12,7 @@ let sharedAsset:Promise<GLTF>|undefined;
 function loadCharacterAsset():Promise<GLTF>{
   if(!sharedAsset){
     const loader=new GLTFLoader();
-    sharedAsset=loader.loadAsync(`${import.meta.env.BASE_URL}assets/kaykit-crew.glb`);
+    sharedAsset=loader.loadAsync(new URL('assets/kaykit-crew.glb',document.baseURI).toString());
   }
   return sharedAsset;
 }
