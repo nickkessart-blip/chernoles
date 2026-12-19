@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
 import { findPath, type NavigationPoint } from './game/navigation';
-import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
+import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
 import { createGameAudio } from './game/audio';
 import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
@@ -141,8 +141,8 @@ for(const obstacle of staticColliders){
   if(bucket)bucket.push(obstacle);else colliderBuckets.set(key,[obstacle]);
 }
 
-const radiantSpawn={x:MAP_BASES.southwest.position.x+5.5,z:MAP_BASES.southwest.position.z-5.5};
-const direSpawn={x:MAP_BASES.northeast.position.x-5.5,z:MAP_BASES.northeast.position.z+5.5};
+const radiantSpawn=getBaseHeroSpawnPosition('radiant');
+const direSpawn=getBaseHeroSpawnPosition('dire');
 const player=new THREE.Group();player.name='radiant-hero';
 const playerBodyMat=mat(0x465b3e,.88);
 const playerBody=new THREE.Mesh(new THREE.CapsuleGeometry(.46,.86,3,7),playerBodyMat);playerBody.position.y=.96;player.add(playerBody);
