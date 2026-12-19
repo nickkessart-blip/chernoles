@@ -24,12 +24,18 @@ try {
   assert.equal(await cameraButton.getAttribute('aria-pressed'), 'true', 'C locks camera');
   await cameraButton.click();
   assert.equal(await cameraButton.getAttribute('aria-pressed'), 'false', 'HUD button toggles camera');
+  await page.waitForFunction(() => {
+    const canvas = document.querySelector('canvas');
+    const cursor = document.querySelector('.game-cursor');
+    return document.pointerLockElement !== canvas || Boolean(cursor && !cursor.hidden);
+  }, null, { timeout: 1500 });
   const pointerLock = await page.evaluate(() => {
     const canvas = document.querySelector('canvas');
+    const cursor = document.querySelector('.game-cursor');
     return {
       supported: typeof canvas?.requestPointerLock === 'function',
       active: document.pointerLockElement === canvas,
-      customCursorVisible: !document.querySelector('.game-cursor')?.hasAttribute('hidden')
+      customCursorVisible: Boolean(cursor && !cursor.hidden)
     };
   });
   assert.ok(pointerLock.supported, 'Chromium should expose Pointer Lock for the game canvas');
@@ -38,7 +44,7 @@ try {
     await page.mouse.move(1100, 700);
   }
   await page.keyboard.press('Escape');
-  await page.waitForFunction(() => document.pointerLockElement === null, { timeout: 1500 });
+  await page.waitForFunction(() => document.pointerLockElement === null, null, { timeout: 1500 });
   assert.equal(await page.evaluate(() => document.pointerLockElement === null), true, 'Escape releases pointer lock');
   await page.keyboard.press('c');
   assert.equal(await cameraButton.getAttribute('aria-pressed'), 'true', 'C returns to hero after mouse release');
