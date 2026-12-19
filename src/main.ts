@@ -439,7 +439,10 @@ function damageHero(targetTeam:TeamId,rawDamage:number,sourceTeam:TeamId){
   const target=targetTeam==='radiant'?hero:enemyHero;
   const position=targetTeam==='radiant'?player.position:bot.position;
   const dealt=dealPhysicalDamage(target,rawDamage);
-  if(dealt>0)spawnHitEffect({x:position.x,y:1.7,z:position.z},sourceTeam);
+  if(dealt>0){
+    spawnHitEffect({x:position.x,y:1.7,z:position.z},sourceTeam);
+    if(targetTeam==='radiant')playerRig?.playHit();else botRig?.playHit();
+  }
   if(!target.alive){
     if(targetTeam==='radiant'){
       heroRespawn=10;deaths++;isMoving=false;attackOrderActive=false;player.visible=false;
