@@ -65,8 +65,9 @@ try{
  await page.mouse.click(miniRect.x+miniRect.width*.53,miniRect.y+miniRect.height*.52,{button:'left'});
  assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'false','left-click on minimap should release hero follow');
  assert.ok(Number(await page.locator('#app').getAttribute('data-minimap-focus-count'))>0,'left-click on minimap should move the camera focus');
- await page.mouse.click(miniRect.x+miniRect.width*.7,miniRect.y+miniRect.height*.45,{button:'right'});
+ await page.mouse.click(miniRect.x+miniRect.width*.2,miniRect.y+miniRect.height*.8,{button:'right'});
  assert.ok(Number(await page.locator('#app').getAttribute('data-minimap-move-count'))>0,'right-click on minimap should issue a movement order');
+ await page.waitForFunction(()=>Number(document.querySelector('#app')?.dataset.shopDistance)>22,null,{timeout:12000});
  const zoomBefore=Number(await page.locator('#app').getAttribute('data-camera-zoom'));
  await page.mouse.move(700,430);await page.mouse.wheel(0,-120);
  await page.waitForFunction(value=>Number(document.querySelector('#app')?.dataset.cameraZoom)<value,zoomBefore,{timeout:1500});

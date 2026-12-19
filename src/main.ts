@@ -1049,6 +1049,7 @@ function animate(){
   cameraFocus.x=THREE.MathUtils.clamp(cameraFocus.x,cameraBounds.minX,cameraBounds.maxX);
   cameraFocus.z=THREE.MathUtils.clamp(cameraFocus.z,cameraBounds.minZ,cameraBounds.maxZ);
   app.dataset.cameraFocusX=cameraFocus.x.toFixed(2);app.dataset.cameraFocusZ=cameraFocus.z.toFixed(2);
+  app.dataset.shopDistance=distanceXZ(player.position,radiantSpawn).toFixed(2);
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
   camera.position.lerp(desiredCameraPosition,1-Math.exp(-dt*7));camera.lookAt(cameraFocus);
   mapUpdateTimer+=dt;
