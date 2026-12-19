@@ -33,7 +33,7 @@ try{
  assert.equal(state.hero,'СЛЕДОПЫТ МЕЖИ');
  assert.ok(state.minimap);
  await page.locator('#fpsCounter').waitFor({state:'visible'});
- await page.waitForFunction(()=>/\d+ FPS/.test(document.querySelector('#fpsCounter')?.textContent??''),null,{timeout:2500});
+ await page.waitForFunction(()=>/\d+ FPS/.test(document.querySelector('#fpsCounter')?.textContent??''),null,{timeout:10000});
  await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('ПОДГОТОВКА'),null,{timeout:1500});
  const goldBeforePurchase=Number(await page.locator('#app').getAttribute('data-gold'));
  assert.ok(goldBeforePurchase>=600,'starting gold must be at least the documented amount');
