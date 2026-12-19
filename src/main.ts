@@ -16,7 +16,7 @@ scene.fog = new THREE.FogExp2(dayColor.clone(), 0.007);
 // Hero movement, pathfinding and camera limits share the expanded 160 x 160 field.
 const PLAYFIELD_BOUNDS = MAP_BOUNDS;
 const heroSpawn = new THREE.Vector3(MAP_BASES.southwest.position.x + 5.5, 0, MAP_BASES.southwest.position.z - 5.5);
-const enemySpawn = new THREE.Vector3(NEUTRAL_CAMPS[0].position.x, 0, NEUTRAL_CAMPS[0].position.z);
+const enemySpawn = new THREE.Vector3(NEUTRAL_CAMPS[0].position.x + 2.6, 0, NEUTRAL_CAMPS[0].position.z + 1.8);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 320);
 const cameraOffset = new THREE.Vector3(0, 29, 24);
@@ -172,6 +172,8 @@ window.addEventListener('mouseleave', () => {
 window.addEventListener('blur', () => {
   edgePanPointer.inside = false;
 });
+
+const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness });
 
 const ambient = new THREE.HemisphereLight(0xb9c9b0, 0x34372c, 1.55);
 scene.add(ambient);
