@@ -11,7 +11,8 @@
     "build": "npm run validate:assets && tsc -b && vite build",
     "preview": "vite preview --host 0.0.0.0",
     "validate:assets": "node scripts/validate-assets.mjs",
-    "test:smoke": "node scripts/browser-smoke.mjs"
+    "test:smoke": "node scripts/browser-smoke.mjs",
+    "test:navigation": "tsx --test scripts/navigation.test.ts"
   },
   "dependencies": {
     "three": "0.163.0"
@@ -20,6 +21,7 @@
     "@types/three": "0.163.0",
     "typescript": "~5.4.5",
     "vite": "^7.3.8",
-    "playwright": "^1.60.0"
+    "playwright": "^1.60.0",
+    "tsx": "^4.20.6"
   }
 }
