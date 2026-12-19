@@ -28,7 +28,7 @@ export const RIVER_PATH: readonly MapPoint[] = [p(-80,-80),p(-56,-56),p(-32,-32)
 export const RIVER_WIDTH = 9.2;
 export const RIVER_BANK_WIDTH = 17.5;
 export const BRIDGE_WIDTH = 8.5;
-export const BRIDGES: readonly MapPoint[] = [p(-30,-30),p(0,0),p(30,30)];
+export const BRIDGES: readonly MapPoint[] = [p(-60,-60),p(0,0),p(60,60)];
 
 export const JUNGLE_PATHS: readonly JunglePathDefinition[] = [
   { id:'radiant-root-trail',team:'radiant',width:3.8,points:[p(-70,47),p(-61,34),p(-50,18),p(-41,12),p(-30,6),p(-19,12)] },
