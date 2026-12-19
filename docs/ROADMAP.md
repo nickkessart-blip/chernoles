@@ -18,16 +18,17 @@
 - [x] Базовая атака, health, armor, cooldown и range в минимальной combat model.
 - [x] Визуальный hit feedback и кольца дальности.
 - [x] Упрощённые коллизии с деревьями/противником.
+- [x] Базовый A* grid pathfinding для ПКМ-перемещения: обход статических препятствий, запрет diagonal corner cutting и тесты маршрутов.
 - [x] Процедурная текстура камней без коллизии.
 - [x] День/ночь и локальные источники света.
 - [x] Перспективная камера, locked follow, free edge-pan и переключение C/HUD.
 - [x] Проверить текущую сборку на коммите `007b464` через GitHub Actions (Build #44 — success; security audit — 0 vulnerabilities).
 - [x] Проверить Pages deployment на коммите `007b464` (Deploy #37 — success; security audit — 0 vulnerabilities).
-- [ ] Ручной browser smoke test и визуальный review. Автоматический Chromium smoke test добавлен в CI/Pages; первый запуск выявил отсутствие preview-сервера, исправлено коммитами `7cf9b90` и `b889fbe`, повторный результат ожидает проверки.
+- [ ] Ручной browser smoke test и визуальный review. Автоматический Chromium smoke test прошёл в Build #51 и Pages Deploy #44.
 - [ ] Проверить производительность на слабом устройстве.
 - [x] Устранить критический риск Vite dev-server CVE-2026-140097: обновить Vite до исправленной ветки 7.3.8+ и добавить полный `npm audit` для npm advisories любой серьёзности.
 
-**Текущий P0 статус:** `770f637` добавил frustum-aware camera bounds, пересчёт при resize, плавный возврат locked camera и исправление динамической полоски HP. `69e9650` отменяет приказ движения после 0,75 секунды без прогресса, чтобы не оставлять зависший маркер. `63178b1` обновил Vite до 7.3.8+ и добавил проверку npm audit. Build #44 и Pages Deploy #37 успешны на `007b464`; npm audit — 0 vulnerabilities. Первый автоматический smoke запуск выявил конфигурационную ошибку `ERR_CONNECTION_REFUSED`; запуск Vite preview добавлен в `7cf9b90`/`b889fbe`, повторный результат ещё не подтверждён. Ручной плейтест остаётся открытым. Полноценный pathfinding не реализован.
+**Текущий P0 статус:** `770f637` добавил frustum-aware camera bounds, пересчёт при resize, плавный возврат locked camera и исправление динамической полоски HP. `69e9650` отменяет приказ движения после 0,75 секунды без прогресса, чтобы не оставлять зависший маркер. `63178b1` обновил Vite до 7.3.8+ и добавил проверку npm audit. Build #44 и Pages Deploy #37 успешны на `007b464`; npm audit — 0 vulnerabilities. Chromium smoke test прошёл в Build #51 и Pages Deploy #44. Добавлен базовый grid A* для перемещения героя; он пока не является полноценной навигацией для MOBA-карты и не использует lane graph/navmesh. Ручной плейтест остаётся открытым.
 
 ## Этап 2. Рефакторинг и основа карты
 - [ ] Выделить camera controller и input module.
