@@ -1,0 +1,183 @@
+{
+  "schemaVersion": 1,
+  "project": "chernoles",
+  "policy": {
+    "gameplayReferencesUseIds": true,
+    "replaceableFilesMustNotBeReferencedByGameplayCode": true,
+    "defaultStatus": "PLACEHOLDER",
+    "requiredMetadata": [
+      "id",
+      "kind",
+      "status",
+      "source",
+      "license",
+      "performanceBudget"
+    ]
+  },
+  "statusDefinitions": {
+    "PLACEHOLDER": "Procedural or primitive stand-in; safe to replace.",
+    "CANDIDATE": "External asset found; license and technical fit not fully verified.",
+    "LICENSE_VERIFIED": "Specific asset license and permitted use checked and recorded.",
+    "IMPORTED": "Asset is in the repository and passes technical validation.",
+    "REJECTED": "Asset must not ship."
+  },
+  "assets": [
+    {
+      "id": "hero.player",
+      "kind": "character",
+      "status": "PLACEHOLDER",
+      "displayName": "Следопыт",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 2500,
+        "textureMax": 512,
+        "materials": 2
+      },
+      "notes": "Prototype player; replace model/rig/animations while preserving this ID."
+    },
+    {
+      "id": "monster.revenant",
+      "kind": "monster",
+      "status": "PLACEHOLDER",
+      "displayName": "Лесной revenant",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 1800,
+        "textureMax": 512,
+        "materials": 2
+      },
+      "notes": "First hostile creature for the vertical slice."
+    },
+    {
+      "id": "environment.cursed_clearing",
+      "kind": "environment",
+      "status": "PLACEHOLDER",
+      "displayName": "Проклятая поляна",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 12000,
+        "textureMax": 1024,
+        "materials": 8
+      },
+      "notes": "Keep silhouette and gameplay navigation readable."
+    },
+    {
+      "id": "building.shrine",
+      "kind": "building",
+      "status": "PLACEHOLDER",
+      "displayName": "Осквернённое капище",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 1800,
+        "textureMax": 512,
+        "materials": 3
+      }
+    },
+    {
+      "id": "creep.melee",
+      "kind": "creep",
+      "status": "PLACEHOLDER",
+      "displayName": "Ближний крип",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 700,
+        "textureMax": 256,
+        "materials": 2
+      }
+    },
+    {
+      "id": "creep.ranged",
+      "kind": "creep",
+      "status": "PLACEHOLDER",
+      "displayName": "Дальний крип",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 800,
+        "textureMax": 256,
+        "materials": 2
+      }
+    },
+    {
+      "id": "creep.siege",
+      "kind": "creep",
+      "status": "PLACEHOLDER",
+      "displayName": "Осадный крип",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 1100,
+        "textureMax": 256,
+        "materials": 3
+      }
+    },
+    {
+      "id": "building.tower",
+      "kind": "building",
+      "status": "PLACEHOLDER",
+      "displayName": "Башня",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 1200,
+        "textureMax": 512,
+        "materials": 3
+      }
+    },
+    {
+      "id": "building.core",
+      "kind": "building",
+      "status": "PLACEHOLDER",
+      "displayName": "Сердце крепости",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 2500,
+        "textureMax": 512,
+        "materials": 4
+      }
+    },
+    {
+      "id": "monster.neutral_wolf",
+      "kind": "monster",
+      "status": "PLACEHOLDER",
+      "displayName": "Проклятый волк",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 1200,
+        "textureMax": 512,
+        "materials": 2
+      }
+    },
+    {
+      "id": "monster.boss_leshy",
+      "kind": "boss",
+      "status": "PLACEHOLDER",
+      "displayName": "Лесной хозяин",
+      "source": null,
+      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
+      "file": null,
+      "performanceBudget": {
+        "triangles": 4500,
+        "textureMax": 1024,
+        "materials": 4
+      }
+    }
+  ]
+}
