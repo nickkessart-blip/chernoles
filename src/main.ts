@@ -1,579 +1,618 @@
 import * as THREE from 'three';
 import './style.css';
-import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
+import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
 import { findPath, type NavigationPoint } from './game/navigation';
-import { isRiverBlocked, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS } from './game/map-layout';
-import { buildMapScene } from './game/map-scene';
+import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
+import { buildClassicMap, type StructureState } from './game/map-scene';
+import { createWaveComposition, isStructureVulnerable } from './game/moba-rules';
 
-const app = document.querySelector<HTMLDivElement>('#app')!;
-const scene = new THREE.Scene();
-const backgroundColor = new THREE.Color(0x536451);
-const dayColor = new THREE.Color(0x536451);
-const nightColor = new THREE.Color(0x101715);
-scene.background = backgroundColor;
-scene.fog = new THREE.FogExp2(dayColor.clone(), 0.007);
-
-// Hero movement, pathfinding and camera limits share the expanded 160 x 160 field.
-const PLAYFIELD_BOUNDS = MAP_BOUNDS;
-const heroSpawn = new THREE.Vector3(MAP_BASES.southwest.position.x + 5.5, 0, MAP_BASES.southwest.position.z - 5.5);
-const enemySpawn = new THREE.Vector3(NEUTRAL_CAMPS[0].position.x + 2.6, 0, NEUTRAL_CAMPS[0].position.z + 1.8);
-
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 320);
-const cameraOffset = new THREE.Vector3(0, 29, 24);
-const cameraFocus = new THREE.Vector3(0, 0, 0);
-const desiredCameraPosition = new THREE.Vector3();
-let cameraLocked = true;
-camera.position.copy(cameraOffset);
-camera.lookAt(cameraFocus);
-
-const cameraBoundsRaycaster = new THREE.Raycaster();
-const cameraBoundsGround = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const cameraFrustumCorners = [
-  new THREE.Vector2(-1, -1),
-  new THREE.Vector2(-1, 1),
-  new THREE.Vector2(1, -1),
-  new THREE.Vector2(1, 1)
-];
-
-function calculateCameraFocusBounds() {
-  // Project the four viewport corners onto the ground from the actual camera angle.
-  const boundsCamera = camera.clone();
-  boundsCamera.position.copy(cameraOffset);
-  boundsCamera.lookAt(0, 0, 0);
-  boundsCamera.updateMatrixWorld(true);
-
-  let minViewX = Infinity;
-  let maxViewX = -Infinity;
-  let minViewZ = Infinity;
-  let maxViewZ = -Infinity;
-
-  for (const corner of cameraFrustumCorners) {
-    cameraBoundsRaycaster.setFromCamera(corner, boundsCamera);
-    const groundPoint = cameraBoundsRaycaster.ray.intersectPlane(
-      cameraBoundsGround,
-      new THREE.Vector3()
-    );
-    if (!groundPoint) {
-      return { minX: 0, maxX: 0, minZ: 0, maxZ: 0 };
-    }
-    minViewX = Math.min(minViewX, groundPoint.x);
-    maxViewX = Math.max(maxViewX, groundPoint.x);
-    minViewZ = Math.min(minViewZ, groundPoint.z);
-    maxViewZ = Math.max(maxViewZ, groundPoint.z);
-  }
-
-  const fitAxis = (mapMin: number, mapMax: number, viewMin: number, viewMax: number) => {
-    const min = mapMin - viewMin;
-    const max = mapMax - viewMax;
-    // If the viewport is larger than the playable area, keep it centered on that axis.
-    if (min > max) {
-      const center = (min + max) / 2;
-      return { min: center, max: center };
-    }
-    return { min, max };
-  };
-
-  const x = fitAxis(PLAYFIELD_BOUNDS.minX, PLAYFIELD_BOUNDS.maxX, minViewX, maxViewX);
-  const z = fitAxis(PLAYFIELD_BOUNDS.minZ, PLAYFIELD_BOUNDS.maxZ, minViewZ, maxViewZ);
-  return { minX: x.min, maxX: x.max, minZ: z.min, maxZ: z.max };
+type CreepRole='melee'|'ranged';
+interface CreepUnit {
+  team:TeamId;laneId:LaneId;role:CreepRole;slot:number;progress:number;x:number;z:number;
+  health:number;damage:number;range:number;cooldown:number;attackTimer:number;speed:number;
+  bounty:number;experience:number;active:boolean;
 }
+const app=document.querySelector<HTMLDivElement>('#app')!;
+const scene=new THREE.Scene();
+scene.background=new THREE.Color(0x536047);
+const camera=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,.1,320);
+const cameraOffset=new THREE.Vector3(0,29,24);
+const cameraFocus=new THREE.Vector3(MAP_BASES.southwest.position.x,0,MAP_BASES.southwest.position.z);
+const desiredCameraPosition=new THREE.Vector3();
+let cameraLocked=true;
+camera.position.copy(cameraFocus).add(cameraOffset);camera.lookAt(cameraFocus);
 
-let cameraFocusBounds = calculateCameraFocusBounds();
+const frustumRaycaster=new THREE.Raycaster();
+const groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+const frustumCorners=[new THREE.Vector2(-1,-1),new THREE.Vector2(-1,1),new THREE.Vector2(1,-1),new THREE.Vector2(1,1)];
+function calculateCameraBounds(){
+  const viewCamera=camera.clone();viewCamera.position.copy(cameraOffset);viewCamera.lookAt(0,0,0);viewCamera.updateMatrixWorld(true);
+  let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+  for(const corner of frustumCorners){
+    frustumRaycaster.setFromCamera(corner,viewCamera);
+    const hit=frustumRaycaster.ray.intersectPlane(groundPlane,new THREE.Vector3());
+    if(!hit)return {minX:0,maxX:0,minZ:0,maxZ:0};
+    minX=Math.min(minX,hit.x);maxX=Math.max(maxX,hit.x);minZ=Math.min(minZ,hit.z);maxZ=Math.max(maxZ,hit.z);
+  }
+  const fit=(lo:number,hi:number,vlo:number,vhi:number)=>{
+    const a=lo-vlo,b=hi-vhi;if(a>b){const c=(a+b)/2;return {min:c,max:c};}return {min:a,max:b};
+  };
+  const x=fit(MAP_BOUNDS.minX,MAP_BOUNDS.maxX,minX,maxX),z=fit(MAP_BOUNDS.minZ,MAP_BOUNDS.maxZ,minZ,maxZ);
+  return {minX:x.min,maxX:x.max,minZ:z.min,maxZ:z.max};
+}
+let cameraBounds=calculateCameraBounds();
 
-let renderer: THREE.WebGLRenderer;
-try {
-  renderer = new THREE.WebGLRenderer({ antialias: false, powerPreference: 'low-power' });
-} catch {
-  app.innerHTML = '<div style="padding:40px;color:#ddd">Не удалось создать WebGL2 renderer. Для этого прототипа требуется браузер и видеокарта с поддержкой WebGL2.</div>';
+let renderer:THREE.WebGLRenderer;
+try{renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});}
+catch{
+  app.innerHTML='<div style="padding:40px;color:#ddd">Для игры требуется браузер с поддержкой WebGL2.</div>';
   throw new Error('WebGL2 renderer unavailable');
 }
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.25));
-renderer.setSize(window.innerWidth, window.innerHeight);
-renderer.shadowMap.enabled = false;
-renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.setPixelRatio(Math.min(window.devicePixelRatio,1));
+renderer.setSize(window.innerWidth,window.innerHeight);
+renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;
 app.prepend(renderer.domElement);
-renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
-// Free-camera input uses Pointer Lock plus a bounded virtual cursor.
-const edgePanPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, inside: false, locked: false };
-const gameCursor = document.createElement('div');
-gameCursor.className = 'game-cursor';
-gameCursor.setAttribute('aria-hidden', 'true');
-gameCursor.hidden = true;
-app.append(gameCursor);
+renderer.domElement.addEventListener('contextmenu',event=>event.preventDefault());
 
-function updateGameCursor() {
-  const rect = renderer.domElement.getBoundingClientRect();
-  gameCursor.style.left = `${rect.left + edgePanPointer.x}px`;
-  gameCursor.style.top = `${rect.top + edgePanPointer.y}px`;
+const hint=document.querySelector<HTMLDivElement>('#hint')!;
+const cameraButton=document.querySelector<HTMLButtonElement>('#cameraMode')!;
+const cursorElement=document.createElement('div');
+cursorElement.className='game-cursor';cursorElement.hidden=true;cursorElement.setAttribute('aria-hidden','true');app.append(cursorElement);
+const cursor={x:window.innerWidth/2,y:window.innerHeight/2,inside:false,locked:false};
+function updateCursor(){
+  const r=renderer.domElement.getBoundingClientRect();
+  cursorElement.style.left=(r.left+cursor.x)+'px';cursorElement.style.top=(r.top+cursor.y)+'px';
+}
+function requestPointer(){
+  if(document.pointerLockElement===renderer.domElement)return;
+  try{renderer.domElement.requestPointerLock();}
+  catch{cursor.locked=false;cursorElement.hidden=true;renderer.domElement.classList.remove('pointer-locked');}
+}
+document.addEventListener('pointermove',event=>{
+  if(document.pointerLockElement===renderer.domElement)return;
+  const r=renderer.domElement.getBoundingClientRect();
+  cursor.x=THREE.MathUtils.clamp(event.clientX-r.left,0,r.width);
+  cursor.y=THREE.MathUtils.clamp(event.clientY-r.top,0,r.height);
+  cursor.inside=event.clientX>=r.left&&event.clientX<=r.right&&event.clientY>=r.top&&event.clientY<=r.bottom;
+  updateCursor();
+});
+document.addEventListener('mousemove',event=>{
+  if(document.pointerLockElement!==renderer.domElement)return;
+  const r=renderer.domElement.getBoundingClientRect();
+  cursor.x=THREE.MathUtils.clamp(cursor.x+event.movementX,0,r.width);
+  cursor.y=THREE.MathUtils.clamp(cursor.y+event.movementY,0,r.height);
+  cursor.inside=true;updateCursor();
+});
+document.addEventListener('pointerlockchange',()=>{
+  cursor.locked=document.pointerLockElement===renderer.domElement;
+  cursor.inside=cursor.locked||cursor.inside;
+  cursorElement.hidden=!cursor.locked;
+  renderer.domElement.classList.toggle('pointer-locked',cursor.locked);
+  updateCursor();updateHint();
+});
+document.addEventListener('pointerlockerror',()=>{
+  cursor.locked=false;cursorElement.hidden=true;renderer.domElement.classList.remove('pointer-locked');
+});
+document.addEventListener('keydown',event=>{
+  if(event.code==='Escape'&&document.pointerLockElement===renderer.domElement)document.exitPointerLock();
+});
+window.addEventListener('blur',()=>{cursor.inside=false;});
+window.addEventListener('mouseleave',()=>{if(!cursor.locked)cursor.inside=false;});
+
+const mat=(color:number,roughness=1)=>new THREE.MeshStandardMaterial({color,roughness});
+scene.add(new THREE.HemisphereLight(0xd2dcc0,0x353a2d,1.45));
+const sun=new THREE.DirectionalLight(0xffe7c2,1.15);sun.position.set(-25,40,25);scene.add(sun);
+
+const map=buildClassicMap(scene);
+const buildings=map.buildings;
+const staticColliders=map.colliders;
+
+// Spatial buckets make each pathfinding collision check local instead of scanning the entire forest.
+const COLLISION_CELL=6;
+const colliderBuckets=new Map<string,typeof staticColliders>();
+const bucketKey=(x:number,z:number)=>Math.floor(x/COLLISION_CELL)+','+Math.floor(z/COLLISION_CELL);
+for(const obstacle of staticColliders){
+  const key=bucketKey(obstacle.x,obstacle.z),bucket=colliderBuckets.get(key);
+  if(bucket)bucket.push(obstacle);else colliderBuckets.set(key,[obstacle]);
 }
 
-function requestGamePointerLock() {
-  if (document.pointerLockElement === renderer.domElement) return;
-  try {
-    // The DOM typings currently expose a void return; failures are reported by
-    // the pointerlockerror event handled below.
-    renderer.domElement.requestPointerLock();
-  } catch {
-    // Browsers that deny pointer lock retain ordinary in-viewport edge-pan.
-    edgePanPointer.locked = false;
-    gameCursor.hidden = true;
-    renderer.domElement.classList.remove('pointer-locked');
-  }
+const radiantSpawn={x:MAP_BASES.southwest.position.x+5.5,z:MAP_BASES.southwest.position.z-5.5};
+const direSpawn={x:MAP_BASES.northeast.position.x-5.5,z:MAP_BASES.northeast.position.z+5.5};
+const player=new THREE.Group();player.name='radiant-hero';
+const playerBodyMat=mat(0x536044);
+const playerBody=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.88,3,6),playerBodyMat);playerBody.position.y=.95;player.add(playerBody);
+const playerHead=new THREE.Mesh(new THREE.SphereGeometry(.38,8,7),mat(0x292c23));playerHead.position.set(0,1.78,.05);player.add(playerHead);
+const playerWeapon=new THREE.Mesh(new THREE.BoxGeometry(.14,1.1,.2),mat(0x826a45));playerWeapon.position.set(.56,1.08,0);playerWeapon.rotation.z=-.35;player.add(playerWeapon);
+const playerRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,28),new THREE.MeshBasicMaterial({color:0xc9d58b,side:THREE.DoubleSide}));
+playerRing.rotation.x=-Math.PI/2;playerRing.position.y=.035;player.add(playerRing);
+player.position.set(radiantSpawn.x,0,radiantSpawn.z);scene.add(player);
+
+const bot=new THREE.Group();bot.name='dire-bot-hero';
+const botBodyMat=new THREE.MeshStandardMaterial({color:0x75463b,roughness:.9,emissive:0x000000});
+const botBody=new THREE.Mesh(new THREE.CapsuleGeometry(.5,.9,3,6),botBodyMat);botBody.position.y=.95;bot.add(botBody);
+const botHead=new THREE.Mesh(new THREE.SphereGeometry(.39,8,7),mat(0x282522));botHead.position.set(0,1.8,.05);bot.add(botHead);
+const botRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,28),new THREE.MeshBasicMaterial({color:0xd08b72,side:THREE.DoubleSide}));
+botRing.rotation.x=-Math.PI/2;botRing.position.y=.035;bot.add(botRing);
+bot.position.set(direSpawn.x,0,direSpawn.z);scene.add(bot);
+
+const hero=createCombatant({maxHealth:1000,health:1000,attackDamage:58,attackRange:3.4,attackCooldown:.92,moveSpeed:5.4,armor:6});
+const enemyHero=createCombatant({maxHealth:900,health:900,attackDamage:42,attackRange:3.25,attackCooldown:1.2,moveSpeed:3.5,armor:5});
+let heroMana=300,maxMana=300,heroXp=0,heroLevel=1,gold=600,heroKills=0,deaths=0;
+let moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97;
+let gameOver:TeamId|null=null;
+let waveNumber=0,waveTimer=2,gameTime=0;
+let statusMessage='Добро пожаловать. Первая волна выйдет на линии через две секунды.';
+let statusTimer=7;
+const heroBaseCooldown=hero.stats.attackCooldown;
+
+const MAX_CREEPS=96;
+const creepGeometry=new THREE.CapsuleGeometry(.3,.38,2,5);
+const creepMeshes:Record<TeamId,THREE.InstancedMesh>={
+  radiant:new THREE.InstancedMesh(creepGeometry,mat(0x849b69),MAX_CREEPS),
+  dire:new THREE.InstancedMesh(creepGeometry,mat(0x9a6254),MAX_CREEPS)
+};
+creepMeshes.radiant.name='radiant-lane-creeps';creepMeshes.dire.name='dire-lane-creeps';
+const zeroMatrix=new THREE.Matrix4().compose(new THREE.Vector3(0,-100,0),new THREE.Quaternion(),new THREE.Vector3(0,0,0));
+for(const team of ['radiant','dire'] as const){
+  for(let i=0;i<MAX_CREEPS;i++)creepMeshes[team].setMatrixAt(i,zeroMatrix);
+  creepMeshes[team].instanceMatrix.needsUpdate=true;scene.add(creepMeshes[team]);
 }
-
-document.addEventListener('pointermove', (event) => {
-  if (document.pointerLockElement === renderer.domElement) return;
-  const rect = renderer.domElement.getBoundingClientRect();
-  edgePanPointer.x = THREE.MathUtils.clamp(event.clientX - rect.left, 0, rect.width);
-  edgePanPointer.y = THREE.MathUtils.clamp(event.clientY - rect.top, 0, rect.height);
-  edgePanPointer.inside =
-    event.clientX >= rect.left && event.clientX <= rect.right &&
-    event.clientY >= rect.top && event.clientY <= rect.bottom;
-  updateGameCursor();
-});
-
-document.addEventListener('mousemove', (event) => {
-  if (document.pointerLockElement !== renderer.domElement) return;
-  const rect = renderer.domElement.getBoundingClientRect();
-  edgePanPointer.x = THREE.MathUtils.clamp(edgePanPointer.x + event.movementX, 0, rect.width);
-  edgePanPointer.y = THREE.MathUtils.clamp(edgePanPointer.y + event.movementY, 0, rect.height);
-  edgePanPointer.inside = true;
-  updateGameCursor();
-});
-
-document.addEventListener('pointerlockchange', () => {
-  edgePanPointer.locked = document.pointerLockElement === renderer.domElement;
-  edgePanPointer.inside = edgePanPointer.locked || edgePanPointer.inside;
-  gameCursor.hidden = !edgePanPointer.locked;
-  renderer.domElement.classList.toggle('pointer-locked', edgePanPointer.locked);
-  updateGameCursor();
-  if (hint) {
-    hint.textContent = edgePanPointer.locked
-      ? 'Свободный обзор · веди виртуальный курсор к краю · Esc — освободить мышь'
-      : 'ПКМ — перемещение · ПРОБЕЛ — удар · C / кнопка — режим камеры · края экрана — обзор карты';
-  }
-});
-
-document.addEventListener('pointerlockerror', () => {
-  edgePanPointer.locked = false;
-  gameCursor.hidden = true;
-  renderer.domElement.classList.remove('pointer-locked');
-});
-
-document.addEventListener('keydown', (event) => {
-  if (event.code === 'Escape' && document.pointerLockElement === renderer.domElement) {
-    document.exitPointerLock();
-  }
-});
-
-window.addEventListener('mouseleave', () => {
-  if (!edgePanPointer.locked) edgePanPointer.inside = false;
-});
-window.addEventListener('blur', () => {
-  edgePanPointer.inside = false;
-});
-
-const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness });
-
-const ambient = new THREE.HemisphereLight(0xb9c9b0, 0x34372c, 1.55);
-scene.add(ambient);
-const sun = new THREE.DirectionalLight(0xffe6bd, 1.35);
-sun.position.set(-10, 22, 8);
-scene.add(sun);
-
-const mapScene = buildMapScene(scene);
-const mapColliders = mapScene.colliders;
-const shrineLight = mapScene.shrineLight;
-
-// Player placeholder.
-const player = new THREE.Group();
-const heroBodyMat = mat(0x555044);
-const body = new THREE.Mesh(new THREE.CapsuleGeometry(0.48, 0.85, 3, 6), heroBodyMat);
-body.position.y = 0.95;
-player.add(body);
-const hood = new THREE.Mesh(new THREE.SphereGeometry(0.38, 7, 6), mat(0x252822));
-hood.position.set(0, 1.78, 0.08);
-player.add(hood);
-const axe = new THREE.Mesh(new THREE.BoxGeometry(0.12, 1.15, 0.16), mat(0x716044));
-axe.position.set(0.62, 1.05, 0);
-axe.rotation.z = -0.3;
-player.add(axe);
-const selection = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.82, 24), new THREE.MeshBasicMaterial({ color: 0xd5c18b, side: THREE.DoubleSide }));
-selection.rotation.x = -Math.PI / 2;
-selection.position.y = 0.025;
-player.add(selection);
-player.position.copy(heroSpawn);
-scene.add(player);
-cameraFocus.copy(player.position);
-camera.position.set(player.position.x + cameraOffset.x, cameraOffset.y, player.position.z + cameraOffset.z);
-camera.lookAt(cameraFocus);
-
-const cameraButton = document.querySelector<HTMLButtonElement>('#cameraMode');
-function updateCameraButton() {
-  if (!cameraButton) return;
-  cameraButton.textContent = cameraLocked ? 'КАМЕРА: НА ГЕРОЕ' : 'КАМЕРА: СВОБОДНАЯ';
-  cameraButton.setAttribute('aria-pressed', String(cameraLocked));
-  cameraButton.title = cameraLocked
-    ? 'Камера следует за героем. Нажми, чтобы включить обзор карты и захватить курсор.'
-    : 'Свободный обзор. Курсор у границы прокручивает карту; Esc освобождает мышь, C возвращает камеру к герою.';
+const creepSlots:Record<TeamId,Array<CreepUnit|null>>={radiant:Array(MAX_CREEPS).fill(null),dire:Array(MAX_CREEPS).fill(null)};
+const creeps:CreepUnit[]=[];
+const dummy=new THREE.Object3D();
+const laneLengths=new Map<LaneId,number>();
+for(const lane of LANES){
+  let length=0;
+  for(let i=0;i<lane.points.length-1;i++)length+=Math.hypot(lane.points[i+1].x-lane.points[i].x,lane.points[i+1].z-lane.points[i].z);
+  laneLengths.set(lane.id,length);
 }
-function toggleCameraMode() {
-  // The locked follow loop eases the focus back to the hero without snapping the view.
-  cameraLocked = !cameraLocked;
-  updateCameraButton();
-  if (cameraLocked) {
-    if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
-  } else {
-    const rect = renderer.domElement.getBoundingClientRect();
-    edgePanPointer.x = rect.width / 2;
-    edgePanPointer.y = rect.height / 2;
-    edgePanPointer.inside = true;
-    updateGameCursor();
-    requestGamePointerLock();
-  }
+const middleLane=LANES.find(l=>l.id==='middle')!;
+
+const hpFill=document.querySelector<HTMLDivElement>('#hpFill')!;
+const manaFill=document.querySelector<HTMLDivElement>('#manaFill')!;
+const xpFill=document.querySelector<HTMLDivElement>('#xpFill')!;
+const heroLevelLabel=document.querySelector<HTMLElement>('#heroLevel')!;
+const goldLabel=document.querySelector<HTMLElement>('#gold')!;
+const scoreLabel=document.querySelector<HTMLElement>('#score')!;
+const timerLabel=document.querySelector<HTMLElement>('#matchTimer')!;
+const statusLabel=document.querySelector<HTMLElement>('#statusText')!;
+const creepCountLabel=document.querySelector<HTMLElement>('#creepCount')!;
+const waveLabel=document.querySelector<HTMLElement>('#waveCount')!;
+const heroHpLabel=document.querySelector<HTMLElement>('#heroHp')!;
+const heroManaLabel=document.querySelector<HTMLElement>('#heroMana')!;
+const botHpLabel=document.querySelector<HTMLElement>('#botHp')!;
+const gameOverPanel=document.querySelector<HTMLDivElement>('#gameOver')!;
+const miniMap=document.querySelector<HTMLCanvasElement>('#minimap')!;
+const miniContext=miniMap.getContext('2d')!;
+const shopMessage=document.querySelector<HTMLElement>('#shopMessage')!;
+
+const cooldowns:Record<'q'|'w'|'e'|'r',number>={q:0,w:0,e:0,r:0};
+const abilityButtons=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ability]'));
+const skillInfo:Record<'q'|'w'|'e'|'r',{name:string;cost:number;cooldown:number}>={
+  q:{name:'Раскол',cost:45,cooldown:8},
+  w:{name:'Живица',cost:35,cooldown:12},
+  e:{name:'Быстрый шаг',cost:30,cooldown:10},
+  r:{name:'Гнев межи',cost:100,cooldown:42}
+};
+
+function setStatus(message:string,seconds=3){statusMessage=message;statusTimer=seconds;statusLabel.textContent=message;}
+function updateHint(){
+  hint.textContent=cursor.locked?'Свободный обзор · веди виртуальный курсор к краю · Esc — освободить мышь':'ПКМ — приказ движения · A — атака · S — стоп · Q W E R — способности · C — обзор карты';
 }
-cameraButton?.addEventListener('click', toggleCameraMode);
-window.addEventListener('keydown', (event) => {
-  if (event.code === 'KeyC' && !event.repeat) toggleCameraMode();
-});
-updateCameraButton();
-
-// Enemy camp target.
-const enemy = new THREE.Group();
-const enemyBodyMat = new THREE.MeshStandardMaterial({ color: 0x34483d, roughness: 0.9, emissive: 0x000000 });
-const enemyBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 0.8, 3, 6), enemyBodyMat);
-enemyBody.position.y = 0.9;
-enemy.add(enemyBody);
-const enemyHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 7, 6), mat(0x20271f));
-enemyHead.position.set(0, 1.65, 0.05);
-enemy.add(enemyHead);
-const enemyGlow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), new THREE.MeshBasicMaterial({ color: 0xc36a43 }));
-enemyGlow.position.set(0.17, 1.7, 0.31);
-enemy.add(enemyGlow);
-const enemyLight = new THREE.PointLight(0x9b6244, 1.2, 5, 2);
-enemyLight.position.set(0, 1.6, 0);
-enemy.add(enemyLight);
-enemy.position.copy(enemySpawn);
-scene.add(enemy);
-
-const heroCombat = createCombatant({
-  maxHealth: 100, health: 100, attackDamage: 24,
-  attackRange: 2.35, attackCooldown: 0.85, moveSpeed: 4.2, armor: 8
-});
-const enemyCombat = createCombatant({
-  maxHealth: 140, health: 140, attackDamage: 9,
-  attackRange: 1.75, attackCooldown: 1.25, moveSpeed: 1.15, armor: 4
-});
-const healthLabel = document.querySelector('.stats span');
-const hint = document.querySelector('.hint');
-const objective = document.querySelector('.objective');
-let enemyRespawnTimer = 0;
-let heroRespawnTimer = 0;
-let attackFlashTimer = 0;
-let enemyHitTimer = 0;
-
-const heroRange = new THREE.Mesh(
-  new THREE.RingGeometry(heroCombat.stats.attackRange - 0.045, heroCombat.stats.attackRange, 48),
-  new THREE.MeshBasicMaterial({ color: 0xf0c66f, side: THREE.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false })
-);
-heroRange.rotation.x = -Math.PI / 2;
-heroRange.position.y = 0.045;
-heroRange.visible = true;
-player.add(heroRange);
-const enemyRange = new THREE.Mesh(
-  new THREE.RingGeometry(enemyCombat.stats.attackRange - 0.04, enemyCombat.stats.attackRange, 40),
-  new THREE.MeshBasicMaterial({ color: 0xd66a52, side: THREE.DoubleSide, transparent: true, opacity: 0.58, depthWrite: false })
-);
-enemyRange.rotation.x = -Math.PI / 2;
-enemyRange.position.y = 0.04;
-enemyRange.visible = true;
-enemy.add(enemyRange);
-
-// A short, visible weapon sweep when the hero lands a hit.
-const slash = new THREE.Mesh(
-  new THREE.TorusGeometry(0.92, 0.075, 5, 18, Math.PI * 1.15),
-  new THREE.MeshBasicMaterial({ color: 0xffd18a, transparent: true, opacity: 0.95 })
-);
-slash.position.set(0.85, 1.25, 0.25);
-slash.rotation.set(0.2, 0, -0.55);
-slash.visible = false;
-player.add(slash);
-
-function updateCombatHud() {
-  if (healthLabel) {
-    const healthPercent = THREE.MathUtils.clamp(
-      heroCombat.stats.health / heroCombat.stats.maxHealth,
-      0,
-      1
-    ) * 100;
-    healthLabel.innerHTML = `Здоровье <em></em> ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth} · дальность удара ${heroCombat.stats.attackRange.toFixed(1)}`;
-    healthLabel.querySelector<HTMLElement>('em')?.style.setProperty('--health-fill', `${healthPercent}%`);
-  }
-  if (hint) hint.textContent = !heroCombat.alive
-    ? `Герой пал · возрождение через ${Math.max(0, heroRespawnTimer).toFixed(1)} сек.`
-    : enemyCombat.alive
-      ? `Лесная нечисть: ${Math.ceil(enemyCombat.stats.health)} / ${enemyCombat.stats.maxHealth} HP · ПКМ — движение · ПРОБЕЛ — удар`
-      : 'Противник повержен · возродится через несколько секунд';
+function updateCameraButton(){
+  cameraButton.textContent=cameraLocked?'КАМЕРА: НА ГЕРОЕ':'КАМЕРА: СВОБОДНАЯ';
+  cameraButton.setAttribute('aria-pressed',String(cameraLocked));
 }
-updateCombatHud();
+function toggleCamera(){
+  cameraLocked=!cameraLocked;updateCameraButton();
+  if(cameraLocked){if(document.pointerLockElement===renderer.domElement)document.exitPointerLock();}
+  else{const r=renderer.domElement.getBoundingClientRect();cursor.x=r.width/2;cursor.y=r.height/2;cursor.inside=true;updateCursor();requestPointer();}
+}
+cameraButton.addEventListener('click',toggleCamera);
+window.addEventListener('keydown',event=>{if(event.code==='KeyC'&&!event.repeat)toggleCamera();});
+updateCameraButton();updateHint();
 
-window.addEventListener('keydown', (event) => {
-  if (event.code !== 'Space' || event.repeat) return;
-  event.preventDefault();
-  if (!heroCombat.alive) return;
-  const distance = player.position.distanceTo(enemy.position);
-  if (!canAttack(heroCombat, enemyCombat, distance)) {
-    if (hint) hint.textContent = 'Подойди ближе: радиус удара показан золотым кольцом';
-    return;
-  }
-  beginAttack(heroCombat);
-  dealPhysicalDamage(enemyCombat, heroCombat.stats.attackDamage);
-  slash.visible = true;
-  attackFlashTimer = 0.2;
-  enemyBodyMat.emissive.setHex(0x8c321f);
-  enemyHitTimer = 0.18;
-  if (!enemyCombat.alive) {
-    enemy.visible = false;
-    enemyRespawnTimer = 5;
-  }
-  updateCombatHud();
-});
-
-const destinationMarker = new THREE.Mesh(
-  new THREE.RingGeometry(0.35, 0.48, 24),
-  new THREE.MeshBasicMaterial({ color: 0xe4c17b, side: THREE.DoubleSide, transparent: true, opacity: 0.85 })
-);
-destinationMarker.rotation.x = -Math.PI / 2;
-destinationMarker.position.y = 0.055;
-destinationMarker.visible = false;
-scene.add(destinationMarker);
-
-const raycaster = new THREE.Raycaster();
-const pointer = new THREE.Vector2();
-const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
-const target = new THREE.Vector3();
-const moveDirection = new THREE.Vector3();
-let moving = false;
-let route: NavigationPoint[] = [];
-let routeIndex = 0;
-let movementStallTime = 0;
-const movementStallLimit = 0.75;
-const heroRadius = 0.62;
-const enemyRadius = 0.68;
-
-function collides(x: number, z: number, radius: number, ignoreEnemy = false): boolean {
-  if (x < PLAYFIELD_BOUNDS.minX || x > PLAYFIELD_BOUNDS.maxX || z < PLAYFIELD_BOUNDS.minZ || z > PLAYFIELD_BOUNDS.maxZ) return true;
-  if (isRiverBlocked({ x, z }, radius)) return true;
-  for (const obstacle of mapColliders) {
-    const dx = x - obstacle.x;
-    const dz = z - obstacle.z;
-    if (dx * dx + dz * dz < (radius + obstacle.r) ** 2) return true;
-  }
-  if (!ignoreEnemy && enemyCombat.alive) {
-    const dx = x - enemy.position.x;
-    const dz = z - enemy.position.z;
-    if (dx * dx + dz * dz < (radius + enemyRadius) ** 2) return true;
+function collides(x:number,z:number,radius:number):boolean{
+  if(x<MAP_BOUNDS.minX+1||x>MAP_BOUNDS.maxX-1||z<MAP_BOUNDS.minZ+1||z>MAP_BOUNDS.maxZ-1)return true;
+  if(isRiverBlocked({x,z},radius))return true;
+  const cx=Math.floor(x/COLLISION_CELL),cz=Math.floor(z/COLLISION_CELL);
+  for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+    const bucket=colliderBuckets.get((cx+dx)+','+(cz+dz));if(!bucket)continue;
+    for(const obstacle of bucket){
+      const ox=x-obstacle.x,oz=z-obstacle.z;
+      if(ox*ox+oz*oz<(radius+obstacle.r)**2)return true;
+    }
   }
   return false;
 }
-
-renderer.domElement.addEventListener('pointerdown', (event) => {
-  if (event.button !== 2) return;
-  event.preventDefault();
-  const rect = renderer.domElement.getBoundingClientRect();
-  const cursorX = edgePanPointer.locked ? edgePanPointer.x : event.clientX - rect.left;
-  const cursorY = edgePanPointer.locked ? edgePanPointer.y : event.clientY - rect.top;
-  pointer.x = (cursorX / rect.width) * 2 - 1;
-  pointer.y = -(cursorY / rect.height) * 2 + 1;
-  raycaster.setFromCamera(pointer, camera);
-  const hit = new THREE.Vector3();
-  if (raycaster.ray.intersectPlane(groundPlane, hit) && heroCombat.alive) {
-    const destination = {
-      x: THREE.MathUtils.clamp(hit.x, PLAYFIELD_BOUNDS.minX + 1.5, PLAYFIELD_BOUNDS.maxX - 1.5),
-      z: THREE.MathUtils.clamp(hit.z, PLAYFIELD_BOUNDS.minZ + 1.5, PLAYFIELD_BOUNDS.maxZ - 1.5)
-    };
-    route = findPath(
-      { x: player.position.x, z: player.position.z },
-      destination,
-      PLAYFIELD_BOUNDS,
-      // Inflate obstacles by half a cell diagonal so segments between grid centers stay clear.
-      (x, z) => collides(x, z, heroRadius + Math.SQRT1_2 * 0.375),
-      0.75
-    );
-    routeIndex = 0;
-    if (route.length) {
-      const endpoint = route[route.length - 1];
-      target.set(endpoint.x, 0, endpoint.z);
-      destinationMarker.position.set(endpoint.x, 0.055, endpoint.z);
-      destinationMarker.visible = true;
-      movementStallTime = 0;
-      moving = true;
-    } else {
-      moving = false;
-      destinationMarker.visible = false;
-      if (hint) hint.textContent = 'Не удалось найти свободный путь к этой точке.';
-    }
-  }
+const moveDirection=new THREE.Vector3(),moveTarget=new THREE.Vector3();
+let route:NavigationPoint[]=[];let routeIndex=0;let isMoving=false;let stallTimer=0;
+const heroRadius=.62,botRadius=.68;
+const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),groundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
+function issueMove(x:number,z:number){
+  const destination={x:THREE.MathUtils.clamp(x,MAP_BOUNDS.minX+2,MAP_BOUNDS.maxX-2),z:THREE.MathUtils.clamp(z,MAP_BOUNDS.minZ+2,MAP_BOUNDS.maxZ-2)};
+  route=findPath({x:player.position.x,z:player.position.z},destination,MAP_BOUNDS,(px,pz)=>collides(px,pz,heroRadius+1.05),1.5);
+  routeIndex=0;stallTimer=0;
+  if(route.length){isMoving=true;const end=route[route.length-1];moveTarget.set(end.x,0,end.z);setStatus('Герой выдвигается по приказу.',1.4);}
+  else{isMoving=false;setStatus('Путь перекрыт. Выбери точку за свободным проходом.',2.5);}
+}
+renderer.domElement.addEventListener('pointerdown',event=>{
+  if(event.button!==2)return;event.preventDefault();
+  const r=renderer.domElement.getBoundingClientRect();
+  const x=cursor.locked?cursor.x:event.clientX-r.left,y=cursor.locked?cursor.y:event.clientY-r.top;
+  pointer.x=x/r.width*2-1;pointer.y=-(y/r.height)*2+1;
+  raycaster.setFromCamera(pointer,camera);
+  const hit=new THREE.Vector3();
+  if(raycaster.ray.intersectPlane(groundPlane,hit)&&hero.alive&&!gameOver)issueMove(hit.x,hit.z);
 });
 
-const clock = new THREE.Clock();
-let worldTime = 0;
-const dayDuration = 180;
-const daylight = new THREE.Color(0x536451);
-const night = new THREE.Color(0x101715);
-const dayFog = new THREE.Color(0x536451);
-const nightFog = new THREE.Color(0x101715);
-function animate() {
+function laneBuildingTarget(attackingTeam:TeamId,laneId:LaneId):StructureState|undefined{
+  const defender=attackingTeam==='radiant'?'dire':'radiant';
+  const laneStructures=buildings.filter(b=>b.team===defender&&b.laneId===laneId&&(b.kind==='tower'||b.kind==='barracks')&&b.alive);
+  laneStructures.sort((a,b)=>attackingTeam==='radiant'?(a.progress??1)-(b.progress??1):(b.progress??0)-(a.progress??0));
+  const laneTarget=laneStructures.find(b=>isStructureVulnerable(b,buildings));
+  if(laneTarget)return laneTarget;
+  const guards=buildings.filter(b=>b.team===defender&&b.kind==='ancient-tower'&&b.alive&&isStructureVulnerable(b,buildings));
+  if(guards.length){
+    const lane=LANES.find(l=>l.id===laneId)!;
+    const end=attackingTeam==='radiant'?lane.points[lane.points.length-1]:lane.points[0];
+    return guards.sort((a,b)=>distanceXZ(a.position,end)-distanceXZ(b.position,end))[0];
+  }
+  return buildings.find(b=>b.team===defender&&b.kind==='ancient'&&b.alive&&isStructureVulnerable(b,buildings));
+}
+function enemyTeam(team:TeamId):TeamId{return team==='radiant'?'dire':'radiant';}
+function distanceXZ(a:{x:number;z:number},b:{x:number;z:number}):number{return Math.hypot(a.x-b.x,a.z-b.z);}
+function awardXp(amount:number){
+  heroXp+=amount;
+  while(heroLevel<30&&heroXp>=heroLevel*180){
+    heroXp-=heroLevel*180;heroLevel++;hero.stats.maxHealth+=45;hero.stats.health=Math.min(hero.stats.maxHealth,hero.stats.health+45);
+    hero.stats.attackDamage+=4;setStatus('Новый уровень: '+heroLevel+'. Здоровье и урон увеличены.',3);
+  }
+}
+function finishMatch(winner:TeamId){
+  gameOver=winner;isMoving=false;gameOverPanel.hidden=false;
+  const title=gameOverPanel.querySelector<HTMLElement>('#gameOverTitle');
+  if(title)title.textContent=winner==='radiant'?'ПОБЕДА':'ПОРАЖЕНИЕ';
+}
+function damageBuilding(building:StructureState,damage:number,award=true){
+  if(!building.alive||!isStructureVulnerable(building,buildings))return;
+  building.health=Math.max(0,building.health-damage);
+  if(building.health===0){
+    building.alive=false;building.mesh.visible=false;
+    if(award&&building.team==='dire'){gold+=building.kind==='tower'?180:building.kind==='barracks'?220:300;awardXp(150);}
+    setStatus(building.kind==='ancient'?(building.team==='dire'?'Древний врага разрушен! Победа!':'Наш Древний разрушен. Поражение.'):'Разрушено строение: '+building.id,4);
+    if(building.kind==='ancient')finishMatch(enemyTeam(building.team));
+  }
+}
+function deactivateCreep(unit:CreepUnit,killer:TeamId){
+  if(!unit.active)return;
+  unit.active=false;creepSlots[unit.team][unit.slot]=null;
+  if(killer==='radiant'){gold+=unit.bounty;awardXp(unit.experience);}
+}
+function damageCreep(unit:CreepUnit,damage:number,killer:TeamId){
+  if(!unit.active)return;
+  unit.health=Math.max(0,unit.health-damage);
+  if(unit.health===0)deactivateCreep(unit,killer);
+}
+function spawnCreep(team:TeamId,laneId:LaneId,role:CreepRole,index:number,progress:number){
+  const slot=creepSlots[team].findIndex(v=>v===null);if(slot<0)return;
+  const stats=role==='melee'
+    ?{health:260,damage:18,range:2.4,cooldown:1.15,bounty:38,experience:57,speed:2.3}
+    :{health:180,damage:24,range:8,cooldown:1.45,bounty:48,experience:69,speed:2.1};
+  const lane=LANES.find(l=>l.id===laneId)!,pos=getPointOnPolyline(lane.points,progress);
+  const unit:CreepUnit={team,laneId,role,slot,progress,x:pos.x,z:pos.z,health:stats.health,damage:stats.damage,range:stats.range,
+    cooldown:stats.cooldown,attackTimer:.2+index*.16,speed:stats.speed,bounty:stats.bounty,experience:stats.experience,active:true};
+  creepSlots[team][slot]=unit;creeps.push(unit);
+}
+function spawnWave(){
+  waveNumber++;const composition=createWaveComposition();
+  for(const lane of LANES){
+    for(const team of ['radiant','dire'] as const){
+      composition.forEach((unit,index)=>{
+        const offset=index*.004,progress=team==='radiant'?.025+offset:.975-offset;
+        spawnCreep(team,lane.id,unit.role,index,progress);
+      });
+    }
+  }
+  waveLabel.textContent='ВОЛНА '+waveNumber;setStatus('Новая волна: три ближних и один дальний крип на каждой линии.',2.2);
+}
+function nextEnemyCreep(unit:CreepUnit):CreepUnit|undefined{
+  let nearest:CreepUnit|undefined,best=unit.range;
+  for(const other of creeps){
+    if(!other.active||other.team===unit.team||other.laneId!==unit.laneId)continue;
+    const d=distanceXZ(unit,other);if(d<best){best=d;nearest=other;}
+  }
+  return nearest;
+}
+function updateCreeps(dt:number){
+  for(const unit of creeps){
+    if(!unit.active)continue;
+    unit.attackTimer=Math.max(0,unit.attackTimer-dt);
+    const enemyCreep=nextEnemyCreep(unit);
+    if(enemyCreep){
+      if(unit.attackTimer<=0){damageCreep(enemyCreep,unit.damage,unit.team);unit.attackTimer=unit.cooldown;}
+      continue;
+    }
+    const targetBuilding=laneBuildingTarget(unit.team,unit.laneId);
+    if(!targetBuilding){deactivateCreep(unit,unit.team);continue;}
+    const d=distanceXZ(unit,targetBuilding.position);
+    if(d<=unit.range+1){
+      if(unit.attackTimer<=0){damageBuilding(targetBuilding,unit.damage,false);unit.attackTimer=unit.cooldown;}
+      continue;
+    }
+    if(typeof targetBuilding.progress==='number'){
+      const length=laneLengths.get(unit.laneId)??180;
+      unit.progress+= (unit.team==='radiant'?1:-1)*unit.speed*dt/length;
+      unit.progress=THREE.MathUtils.clamp(unit.progress,0,1);
+      const pos=getPointOnPolyline(LANES.find(l=>l.id===unit.laneId)!.points,unit.progress);
+      unit.x=pos.x;unit.z=pos.z;
+    }else{
+      const dx=targetBuilding.position.x-unit.x,dz=targetBuilding.position.z-unit.z,len=Math.hypot(dx,dz)||1;
+      unit.x+=dx/len*unit.speed*dt;unit.z+=dz/len*unit.speed*dt;
+    }
+  }
+  for(let i=creeps.length-1;i>=0;i--)if(!creeps[i].active)creeps.splice(i,1);
+}
+function updateCreepMeshes(){
+  for(const team of ['radiant','dire'] as const){
+    const mesh=creepMeshes[team];
+    for(let i=0;i<MAX_CREEPS;i++){
+      const unit=creepSlots[team][i];
+      if(unit?.active){
+        dummy.position.set(unit.x,.62,unit.z);const s=unit.role==='ranged'?.92:.78;
+        dummy.scale.set(s,s,s);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+      }else mesh.setMatrixAt(i,zeroMatrix);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+  }
+}
+function updateTowers(dt:number){
+  for(const building of buildings){
+    if(!building.alive||building.attackRange<=0)continue;
+    building.attackTimer=Math.max(0,building.attackTimer-dt);if(building.attackTimer>0)continue;
+    let targetCreep:CreepUnit|undefined,best=building.attackRange;
+    for(const creep of creeps){
+      if(!creep.active||creep.team===building.team)continue;
+      const d=distanceXZ(building.position,creep);if(d<best){best=d;targetCreep=creep;}
+    }
+    if(targetCreep){damageCreep(targetCreep,building.attackDamage,building.team);building.attackTimer=building.attackCooldown;continue;}
+    const targetHero=building.team==='radiant'?enemyHero:hero;
+    const targetPos=building.team==='radiant'?bot.position:player.position;
+    if(targetHero.alive&&distanceXZ(building.position,targetPos)<=building.attackRange){
+      dealPhysicalDamage(targetHero,building.attackDamage);building.attackTimer=building.attackCooldown;
+      if(!targetHero.alive){
+        if(targetHero===hero){heroRespawn=10;deaths++;isMoving=false;player.visible=false;}
+        else{botRespawn=18;bot.visible=false;}
+      }
+    }
+  }
+}
+function spawnBotAgain(){
+  restoreHealth(enemyHero);bot.visible=true;botProgress=.97;
+  const pos=getPointOnPolyline(middleLane.points,botProgress);bot.position.set(pos.x,0,pos.z);
+}
+function updateBot(dt:number){
+  if(!enemyHero.alive){botRespawn-=dt;if(botRespawn<=0)spawnBotAgain();return;}
+  tickCombatant(enemyHero,dt);
+  const d=distanceXZ(bot.position,player.position);
+  if(d<13&&hero.alive){
+    const dx=player.position.x-bot.position.x,dz=player.position.z-bot.position.z,len=Math.hypot(dx,dz)||1;
+    if(d>enemyHero.stats.attackRange*.9){
+      const nx=bot.position.x+dx/len*enemyHero.stats.moveSpeed*dt,nz=bot.position.z+dz/len*enemyHero.stats.moveSpeed*dt;
+      if(!isRiverBlocked({x:nx,z:nz},botRadius)){bot.position.x=nx;bot.position.z=nz;}
+      bot.rotation.y=Math.atan2(dx,dz);
+    }else if(enemyHero.attackTimer<=0){
+      beginAttack(enemyHero);dealPhysicalDamage(hero,enemyHero.stats.attackDamage);
+      if(!hero.alive){heroRespawn=10;deaths++;isMoving=false;player.visible=false;}
+    }
+  }else{
+    const length=laneLengths.get('middle')??190;
+    botProgress=Math.max(.08,botProgress-enemyHero.stats.moveSpeed*dt/length);
+    const p=getPointOnPolyline(middleLane.points,botProgress);bot.position.set(p.x,0,p.z);
+  }
+}
+function targetInRange():{kind:'creep';unit:CreepUnit}|{kind:'hero'}|{kind:'building';building:StructureState}|undefined{
+  let nearest:{kind:'creep';unit:CreepUnit}|{kind:'hero'}|{kind:'building';building:StructureState}|undefined;
+  let best=hero.stats.attackRange;
+  for(const creep of creeps){
+    if(!creep.active||creep.team!=='dire')continue;
+    const d=distanceXZ(player.position,creep);if(d<best){best=d;nearest={kind:'creep',unit:creep};}
+  }
+  if(enemyHero.alive){
+    const d=distanceXZ(player.position,bot.position);if(d<best){best=d;nearest={kind:'hero'};}
+  }
+  for(const building of buildings){
+    if(building.team!=='dire'||!isStructureVulnerable(building,buildings))continue;
+    const d=distanceXZ(player.position,building.position);if(d<best){best=d;nearest={kind:'building',building};}
+  }
+  return nearest;
+}
+function hitTarget(target:NonNullable<ReturnType<typeof targetInRange>>){
+  if(target.kind==='creep')damageCreep(target.unit,hero.stats.attackDamage,'radiant');
+  else if(target.kind==='hero'){
+    dealPhysicalDamage(enemyHero,hero.stats.attackDamage);
+    if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);botRespawn=18;bot.visible=false;setStatus('Вражеский герой повержен. +300 золота.',4);}
+  }else damageBuilding(target.building,hero.stats.attackDamage,true);
+}
+function heroAttack(){
+  if(!hero.alive||hero.attackTimer>0)return;
+  const target=targetInRange();if(!target)return;
+  beginAttack(hero);hitTarget(target);
+}
+function castAbility(key:'q'|'w'|'e'|'r'){
+  if(!hero.alive||gameOver)return;
+  const cost=skillInfo[key].cost;
+  if(cooldowns[key]>0||heroMana<cost){setStatus('Недостаточно маны или способность ещё перезаряжается.',2);return;}
+  heroMana-=cost;cooldowns[key]=skillInfo[key].cooldown;
+  if(key==='w'){
+    hero.stats.health=Math.min(hero.stats.maxHealth,hero.stats.health+240);
+    setStatus('Живица восстановила здоровье.',2);return;
+  }
+  if(key==='e'){moveSpeedBuff=5;attackSpeedBuff=5;setStatus('Быстрый шаг: скорость и атака усилены на 5 секунд.',2);return;}
+  const radius=key==='q'?5.8:10,damage=key==='q'?115:290;
+  let hits=0;
+  for(const creep of creeps)if(creep.active&&creep.team==='dire'&&distanceXZ(player.position,creep)<=radius){damageCreep(creep,damage,'radiant');hits++;}
+  if(enemyHero.alive&&distanceXZ(player.position,bot.position)<=radius){
+    dealPhysicalDamage(enemyHero,damage);
+    if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);botRespawn=18;bot.visible=false;}
+    hits++;
+  }
+  for(const building of buildings)if(building.team==='dire'&&isStructureVulnerable(building,buildings)&&distanceXZ(player.position,building.position)<=radius){damageBuilding(building,damage,true);hits++;}
+  setStatus((key==='q'?'Раскол':'Гнев межи')+': поражено целей '+hits+'.',2.4);
+}
+function attackNearest(){
+  if(hero.attackTimer>0||!hero.alive)return;
+  const target=targetInRange();if(target){beginAttack(hero);hitTarget(target);}
+}
+window.addEventListener('keydown',event=>{
+  if(event.repeat||gameOver)return;
+  const key=event.key.toLowerCase();
+  if(key==='q'||key==='w'||key==='e'||key==='r')castAbility(key);
+  else if(key==='a')attackNearest();
+  else if(key==='s'){isMoving=false;route=[];setStatus('Приказ остановлен.',1.4);}
+  else if(event.code==='Space'){event.preventDefault();attackNearest();}
+});
+for(const button of abilityButtons)button.addEventListener('click',()=>castAbility(button.dataset.ability as 'q'|'w'|'e'|'r'));
+
+function buyItem(item:string){
+  const nearBase=distanceXZ(player.position,radiantSpawn)<22;
+  const data=item==='blade'?{cost:260,name:'Клинок',apply:()=>hero.stats.attackDamage+=12}
+    :item==='boots'?{cost:300,name:'Сапоги',apply:()=>hero.stats.moveSpeed+=.8}
+    :{cost:450,name:'Сердце',apply:()=>{hero.stats.maxHealth+=180;hero.stats.health+=180;}};
+  if(!nearBase){shopMessage.textContent='Магазин доступен у фонтана.';return;}
+  if(gold<data.cost){shopMessage.textContent='Недостаточно золота.';return;}
+  gold-=data.cost;data.apply();shopMessage.textContent='Куплено: '+data.name+'.';updateHud();
+}
+for(const button of document.querySelectorAll<HTMLButtonElement>('[data-item]'))button.addEventListener('click',()=>buyItem(button.dataset.item??''));
+document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());
+
+function moveHero(dt:number){
+  if(!isMoving||!hero.alive||gameOver)return;
+  const waypoint=route[routeIndex];if(!waypoint){isMoving=false;return;}
+  moveTarget.set(waypoint.x,0,waypoint.z);moveDirection.subVectors(moveTarget,player.position);moveDirection.y=0;
+  const d=moveDirection.length();
+  if(d<.3){routeIndex++;if(routeIndex>=route.length)isMoving=false;stallTimer=0;return;}
+  moveDirection.normalize();
+  const speed=hero.stats.moveSpeed+(moveSpeedBuff>0?2:0),step=Math.min(speed*dt,d);
+  const nx=player.position.x+moveDirection.x*step,nz=player.position.z+moveDirection.z*step;
+  const oldX=player.position.x,oldZ=player.position.z;
+  if(!collides(nx,oldZ,heroRadius))player.position.x=nx;
+  if(!collides(player.position.x,nz,heroRadius))player.position.z=nz;
+  player.rotation.y=Math.atan2(moveDirection.x,moveDirection.z);
+  if(Math.hypot(player.position.x-oldX,player.position.z-oldZ)>.01)stallTimer=0;else stallTimer+=dt;
+  if(stallTimer>1.4){isMoving=false;setStatus('Путь перекрыт. Попробуй обойти препятствие.',2);}
+}
+
+const clock=new THREE.Clock();
+let minimapTimer=0,hudTimer=0;
+function drawMinimap(){
+  const ctx=miniContext,w=miniMap.width,h=miniMap.height;
+  ctx.clearRect(0,0,w,h);ctx.fillStyle='#18221a';ctx.fillRect(0,0,w,h);
+  const px=(x:number)=>(x-MAP_BOUNDS.minX)/(MAP_BOUNDS.maxX-MAP_BOUNDS.minX)*w;
+  const py=(z:number)=>(z-MAP_BOUNDS.minZ)/(MAP_BOUNDS.maxZ-MAP_BOUNDS.minZ)*h;
+  ctx.strokeStyle='#293e3b';ctx.lineWidth=7;ctx.beginPath();
+  RIVER_PATH.forEach((p,i)=>{if(i===0)ctx.moveTo(px(p.x),py(p.z));else ctx.lineTo(px(p.x),py(p.z));});ctx.stroke();
+  for(const lane of LANES){ctx.strokeStyle='#8c7958';ctx.lineWidth=4;ctx.beginPath();lane.points.forEach((p,i)=>{if(i===0)ctx.moveTo(px(p.x),py(p.z));else ctx.lineTo(px(p.x),py(p.z));});ctx.stroke();}
+  for(const b of buildings.filter(b=>b.kind==='tower'&&b.alive)){ctx.fillStyle=b.team==='radiant'?'#9dbd77':'#d18b70';ctx.fillRect(px(b.position.x)-2,py(b.position.z)-2,4,4);}
+  ctx.fillStyle='#c9dc91';ctx.beginPath();ctx.arc(px(player.position.x),py(player.position.z),4,0,Math.PI*2);ctx.fill();
+  if(enemyHero.alive){ctx.fillStyle='#df705c';ctx.beginPath();ctx.arc(px(bot.position.x),py(bot.position.z),4,0,Math.PI*2);ctx.fill();}
+  for(const c of creeps){if(!c.active)continue;ctx.fillStyle=c.team==='radiant'?'#aacb83':'#cf8b74';ctx.fillRect(px(c.x)-1,py(c.z)-1,2,2);}
+}
+function updateHud(){
+  hpFill.style.width=(hero.stats.health/hero.stats.maxHealth*100)+'%';
+  manaFill.style.width=(heroMana/maxMana*100)+'%';
+  const need=heroLevel*180;xpFill.style.width=(heroXp/need*100)+'%';
+  heroHpLabel.textContent=Math.ceil(hero.stats.health)+' / '+hero.stats.maxHealth;
+  heroManaLabel.textContent=Math.floor(heroMana)+' / '+maxMana;
+  heroLevelLabel.textContent='УРОВЕНЬ '+heroLevel;goldLabel.textContent=gold+' ЗОЛОТА';
+  scoreLabel.textContent='СЧЁТ '+heroKills+' : '+deaths;
+  timerLabel.textContent=Math.floor(gameTime/60).toString().padStart(2,'0')+':'+Math.floor(gameTime%60).toString().padStart(2,'0');
+  botHpLabel.textContent=enemyHero.alive?Math.ceil(enemyHero.stats.health)+' HP':'ВОЗРОЖДАЕТСЯ';
+  creepCountLabel.textContent=creeps.length.toString();
+  for(const button of abilityButtons){
+    const key=button.dataset.ability as 'q'|'w'|'e'|'r',cd=cooldowns[key];
+    button.classList.toggle('cooling',cd>0);
+    const timer=button.querySelector<HTMLElement>('.cooldown');if(timer)timer.textContent=cd>0?cd.toFixed(1):'';
+  }
+}
+function updateCreepInstances(){
+  for(const team of ['radiant','dire'] as const){
+    const mesh=creepMeshes[team];
+    for(let i=0;i<MAX_CREEPS;i++){
+      const c=creepSlots[team][i];
+      if(c?.active){
+        dummy.position.set(c.x,.62,c.z);const s=c.role==='ranged'?.92:.78;
+        dummy.scale.set(s,s,s);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+      }else mesh.setMatrixAt(i,zeroMatrix);
+    }
+    mesh.instanceMatrix.needsUpdate=true;
+  }
+}
+function updateHudTimer(dt:number){
+  hudTimer-=dt;if(hudTimer>0)return;hudTimer=.12;
+  if(statusTimer>0)statusTimer-=.12;else setStatus('ПКМ — движение · A/пробел — атака · QWER — способности.',2);
+  updateHud();
+}
+function updateMinimap(dt:number){
+  minimapTimer-=dt;if(minimapTimer>0)return;minimapTimer=.22;drawMinimap();
+}
+
+function animate(){
   requestAnimationFrame(animate);
-  const dt = Math.min(clock.getDelta(), 0.05);
-  worldTime = (worldTime + dt) % dayDuration;
-  const cycle = (Math.cos((worldTime / dayDuration) * Math.PI * 2) + 1) / 2;
-  const nightFactor = 1 - cycle;
-  backgroundColor.copy(night).lerp(daylight, cycle);
-  scene.fog!.color.copy(nightFog).lerp(dayFog, cycle);
-  ambient.intensity = 0.48 + cycle * 1.05;
-  sun.intensity = 0.12 + cycle * 1.28;
-  shrineLight.intensity = 1.6 + nightFactor * 1.5;
-  enemyLight.intensity = 0.8 + nightFactor * 0.9;
-  if (objective) objective.innerHTML = `Лесные угодья <i></i> ${cycle > 0.42 ? 'День' : 'Ночь'}`;
-
-  tickCombatant(heroCombat, dt);
-  tickCombatant(enemyCombat, dt);
-  if (attackFlashTimer > 0) {
-    attackFlashTimer -= dt;
-    if (attackFlashTimer <= 0) slash.visible = false;
-  }
-  if (enemyHitTimer > 0) {
-    enemyHitTimer -= dt;
-    if (enemyHitTimer <= 0) enemyBodyMat.emissive.setHex(0x000000);
-  }
-
-  if (!heroCombat.alive) {
-    moving = false;
-    movementStallTime = 0;
-    destinationMarker.visible = false;
-    heroRespawnTimer -= dt;
-    if (heroRespawnTimer <= 0) {
-      restoreHealth(heroCombat);
-      player.position.copy(heroSpawn);
-      player.visible = true;
-      updateCombatHud();
+  const dt=Math.min(clock.getDelta(),.04);
+  if(!gameOver){
+    gameTime+=dt;waveTimer-=dt;heroMana=Math.min(maxMana,heroMana+5*dt);
+    for(const key of ['q','w','e','r'] as const)cooldowns[key]=Math.max(0,cooldowns[key]-dt);
+    moveSpeedBuff=Math.max(0,moveSpeedBuff-dt);attackSpeedBuff=Math.max(0,attackSpeedBuff-dt);
+    hero.stats.attackCooldown=attackSpeedBuff>0?heroBaseCooldown*.65:heroBaseCooldown;
+    if(waveTimer<=0){spawnWave();waveTimer+=30;}
+    tickCombatant(hero,dt);
+    updateCreeps(dt);
+    updateBot(dt);
+    updateTowers(dt);
+    moveHero(dt);
+    heroAttack();
+    if(!hero.alive){
+      heroRespawn-=dt;
+      if(heroRespawn<=0){restoreHealth(hero);heroMana=maxMana;player.position.set(radiantSpawn.x,0,radiantSpawn.z);player.visible=true;setStatus('Герой возродился у фонтана.',3);}
     }
+    updateCreepInstances();
+    waveLabel.textContent='СЛЕДУЮЩАЯ ВОЛНА '+Math.ceil(waveTimer)+' СЕК';
+    updateHudTimer(dt);updateMinimap(dt);
   }
-
-  if (!enemyCombat.alive) {
-    enemyRespawnTimer -= dt;
-    if (enemyRespawnTimer <= 0) {
-      restoreHealth(enemyCombat);
-      enemy.visible = true;
-      enemy.position.copy(enemySpawn);
-      updateCombatHud();
-    }
-  } else if (heroCombat.alive) {
-    const toHero = new THREE.Vector3().subVectors(player.position, enemy.position);
-    toHero.y = 0;
-    const enemyDistance = toHero.length();
-    if (enemyDistance > enemyCombat.stats.attackRange * 0.9) {
-      toHero.normalize();
-      const nextX = enemy.position.x + toHero.x * enemyCombat.stats.moveSpeed * dt;
-      const nextZ = enemy.position.z + toHero.z * enemyCombat.stats.moveSpeed * dt;
-      if (!collides(nextX, enemy.position.z, enemyRadius, true)) enemy.position.x = nextX;
-      if (!collides(enemy.position.x, nextZ, enemyRadius, true)) enemy.position.z = nextZ;
-      enemy.rotation.y = Math.atan2(toHero.x, toHero.z);
-    } else if (canAttack(enemyCombat, heroCombat, enemyDistance)) {
-      beginAttack(enemyCombat);
-      dealPhysicalDamage(heroCombat, enemyCombat.stats.attackDamage);
-      if (!heroCombat.alive) {
-        heroRespawnTimer = 4;
-        player.visible = false;
-        moving = false;
-        destinationMarker.visible = false;
-      }
-      updateCombatHud();
-    }
+  if(cameraLocked){
+    const focus=new THREE.Vector3(player.position.x,0,player.position.z);
+    cameraFocus.lerp(focus,1-Math.exp(-dt*7));
+  }else if(cursor.inside){
+    const r=renderer.domElement.getBoundingClientRect(),edge=28;
+    let x=0,z=0;
+    if(cursor.x<edge)x-=1;if(cursor.x>r.width-edge)x+=1;
+    if(cursor.y<edge)z-=1;if(cursor.y>r.height-edge)z+=1;
+    const length=Math.hypot(x,z);
+    if(length){cameraFocus.x+=x/length*22*dt;cameraFocus.z+=z/length*22*dt;}
   }
-
-  if (moving && heroCombat.alive) {
-    const waypoint = route[routeIndex];
-    if (!waypoint) {
-      moving = false;
-      destinationMarker.visible = false;
-    } else {
-    target.set(waypoint.x, 0, waypoint.z);
-    moveDirection.subVectors(target, player.position);
-    moveDirection.y = 0;
-    const distance = moveDirection.length();
-    if (distance < 0.18) {
-      routeIndex += 1;
-      movementStallTime = 0;
-      if (routeIndex >= route.length) {
-        moving = false;
-        destinationMarker.visible = false;
-      }
-    } else {
-      moveDirection.normalize();
-      const step = Math.min(heroCombat.stats.moveSpeed * dt, distance);
-      const nextX = player.position.x + moveDirection.x * step;
-      const nextZ = player.position.z + moveDirection.z * step;
-      if (!collides(nextX, player.position.z, heroRadius)) player.position.x = nextX;
-      if (!collides(player.position.x, nextZ, heroRadius)) player.position.z = nextZ;
-      player.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
-
-      const nextWaypoint = route[routeIndex];
-      const remainingDistance = nextWaypoint
-        ? Math.hypot(nextWaypoint.x - player.position.x, nextWaypoint.z - player.position.z)
-        : 0;
-      if (remainingDistance < distance - 0.001) {
-        movementStallTime = 0;
-      } else {
-        movementStallTime += dt;
-      }
-
-      if (movementStallTime >= movementStallLimit) {
-        moving = false;
-        movementStallTime = 0;
-        destinationMarker.visible = false;
-        if (hint) hint.textContent = 'Путь преграждён. Выбери точку с другой стороны препятствия.';
-      }
-    }
-    }
-  }
-  if (cameraLocked) {
-    const followPoint = new THREE.Vector3(player.position.x, 0, player.position.z);
-    cameraFocus.lerp(followPoint, 1 - Math.exp(-dt * 7));
-  } else if (edgePanPointer.inside) {
-    const rect = renderer.domElement.getBoundingClientRect();
-    const edgeMargin = 34;
-    let panX = 0;
-    let panZ = 0;
-    if (edgePanPointer.x < edgeMargin) panX -= 1;
-    if (edgePanPointer.x > rect.width - edgeMargin) panX += 1;
-    if (edgePanPointer.y < edgeMargin) panZ -= 1;
-    if (edgePanPointer.y > rect.height - edgeMargin) panZ += 1;
-    const panLength = Math.hypot(panX, panZ);
-    if (panLength > 0) {
-      const edgePanSpeed = 24;
-      cameraFocus.x += (panX / panLength) * edgePanSpeed * dt;
-      cameraFocus.z += (panZ / panLength) * edgePanSpeed * dt;
-    }
-  }
-  cameraFocus.x = THREE.MathUtils.clamp(cameraFocus.x, cameraFocusBounds.minX, cameraFocusBounds.maxX);
-  cameraFocus.z = THREE.MathUtils.clamp(cameraFocus.z, cameraFocusBounds.minZ, cameraFocusBounds.maxZ);
+  cameraFocus.x=THREE.MathUtils.clamp(cameraFocus.x,cameraBounds.minX,cameraBounds.maxX);
+  cameraFocus.z=THREE.MathUtils.clamp(cameraFocus.z,cameraBounds.minZ,cameraBounds.maxZ);
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
-  camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-dt * 7));
-  camera.lookAt(cameraFocus);
-
-  renderer.render(scene, camera);
+  camera.position.lerp(desiredCameraPosition,1-Math.exp(-dt*7));camera.lookAt(cameraFocus);
+  renderer.render(scene,camera);
 }
 animate();
 
-window.addEventListener('resize', () => {
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
-  cameraFocusBounds = calculateCameraFocusBounds();
-  renderer.setSize(window.innerWidth, window.innerHeight);
-  const rect = renderer.domElement.getBoundingClientRect();
-  edgePanPointer.x = THREE.MathUtils.clamp(edgePanPointer.x, 0, rect.width);
-  edgePanPointer.y = THREE.MathUtils.clamp(edgePanPointer.y, 0, rect.height);
-  updateGameCursor();
+window.addEventListener('resize',()=>{
+  camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();cameraBounds=calculateCameraBounds();
+  renderer.setSize(window.innerWidth,window.innerHeight);
+  const r=renderer.domElement.getBoundingClientRect();cursor.x=THREE.MathUtils.clamp(cursor.x,0,r.width);cursor.y=THREE.MathUtils.clamp(cursor.y,0,r.height);updateCursor();
 });
+
+function positionMiniClick(event:MouseEvent){
+  const r=miniMap.getBoundingClientRect(),x=(event.clientX-r.left)/r.width,z=(event.clientY-r.top)/r.height;
+  issueMove(MAP_BOUNDS.minX+x*(MAP_BOUNDS.maxX-MAP_BOUNDS.minX),MAP_BOUNDS.minZ+z*(MAP_BOUNDS.maxZ-MAP_BOUNDS.minZ));
+}
+miniMap.addEventListener('contextmenu',e=>e.preventDefault());
+miniMap.addEventListener('pointerdown',event=>{if(event.button===0)positionMiniClick(event);});
+
+function startMatch(){
+  spawnWave();waveTimer=30;updateHud();drawMinimap();
+}
+startMatch();

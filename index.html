@@ -1,25 +1,58 @@
 <!doctype html>
 <html lang="ru">
-  <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <meta name="theme-color" content="#090b0b" />
-    <title>ЧЕРНОЛЕС — прототип</title>
-  </head>
-  <body>
-    <div id="app">
-      <div class="topbar">
-        <div class="brand">ЧЕРНОЛЕС <span>ПРОТОТИП 0.1</span></div>
-        <div class="objective">Проклятая поляна <i></i> Исследование</div>
-        <button class="camera-mode" id="cameraMode" type="button" aria-pressed="true">КАМЕРА: НА ГЕРОЕ</button>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="theme-color" content="#11170f" />
+  <title>ЧЕРНОЛЕС — MOBA</title>
+</head>
+<body>
+  <div id="app">
+    <div class="topbar">
+      <div class="brand">ЧЕРНОЛЕС <span>БОЕВОЙ ПРОТОТИП</span></div>
+      <div class="match-meta"><span id="matchTimer">00:00</span><span id="score">СЧЁТ 0 : 0</span><span id="waveCount">ВОЛНА 0</span><span id="creepCount">0</span></div>
+      <button class="camera-mode" id="cameraMode" type="button" aria-pressed="true">КАМЕРА: НА ГЕРОЕ</button>
+    </div>
+
+    <div class="minimap-panel">
+      <div class="mini-title">КАРТА БОЯ</div>
+      <canvas id="minimap" width="180" height="180"></canvas>
+      <div class="mini-legend"><i class="radiant-dot"></i> ОБЕРЕГ <i class="dire-dot"></i> МОГИЛЬНИК</div>
+    </div>
+
+    <div class="hint" id="hint">ПКМ — приказ движения · A — атака · S — стоп · Q W E R — способности · C — обзор карты</div>
+    <div class="status-text" id="statusText">Подготовка матча…</div>
+
+    <div class="bottom-hud">
+      <div class="hero-portrait">
+        <div class="portrait-mark">С</div>
+        <div class="hero-identity"><strong>Следопыт Межи</strong><span id="heroLevel">УРОВЕНЬ 1</span><span id="gold">600 ЗОЛОТА</span></div>
       </div>
-      <div class="hint">ПКМ — движение · ПРОБЕЛ — удар · C / кнопка — режим камеры · край экрана — обзор · Esc — освободить мышь</div>
-      <div class="bottom">
-        <div class="portrait">С</div>
-        <div class="stats"><b>Следопыт Межи</b><span>Здоровье <em></em> 100 / 100</span></div>
-        <div class="abilities"><kbd>Q</kbd><kbd>W</kbd><kbd>E</kbd><kbd>R</kbd></div>
+      <div class="hero-bars">
+        <div class="bar-row"><span>HP</span><div class="bar"><i id="hpFill"></i></div><b id="heroHp">1000 / 1000</b></div>
+        <div class="bar-row"><span>MP</span><div class="bar mana"><i id="manaFill"></i></div><b id="heroMana">300 / 300</b></div>
+        <div class="xp-bar"><i id="xpFill"></i></div>
+      </div>
+      <div class="abilities">
+        <button class="ability" data-ability="q"><b>Q</b><span>РАСКОЛ</span><i class="cooldown"></i></button>
+        <button class="ability" data-ability="w"><b>W</b><span>ЖИВИЦА</span><i class="cooldown"></i></button>
+        <button class="ability" data-ability="e"><b>E</b><span>ШАГ</span><i class="cooldown"></i></button>
+        <button class="ability ultimate" data-ability="r"><b>R</b><span>ГНЕВ</span><i class="cooldown"></i></button>
+      </div>
+      <div class="shop">
+        <strong>ЛАВКА</strong>
+        <button data-item="blade">Клинок <small>260</small></button>
+        <button data-item="boots">Сапоги <small>300</small></button>
+        <button data-item="heart">Сердце <small>450</small></button>
+        <span id="shopMessage">Покупай у фонтана</span>
       </div>
     </div>
-    <script type="module" src="/src/main.ts"></script>
-  </body>
+
+    <div class="enemy-status"><span>ВРАЖЕСКИЙ ГЕРОЙ</span><b id="botHp">900 HP</b></div>
+    <div class="game-over" id="gameOver" hidden>
+      <div class="game-over-card"><strong id="gameOverTitle">ПОБЕДА</strong><span>Древний пал. Матч завершён.</span><button id="restartMatch">НОВЫЙ МАТЧ</button></div>
+    </div>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
 </html>
