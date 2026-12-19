@@ -14,6 +14,13 @@ export const MAP_BASES = {
   northeast: { id: 'mogilnik', name: 'Могильник', position: p(68, -68) }
 } as const;
 
+/** Clear hero staging point inside each base; kept away from the barracks exit choke. */
+export function getBaseHeroSpawnPosition(team: TeamId): MapPoint {
+  const base = team === 'radiant' ? MAP_BASES.southwest.position : MAP_BASES.northeast.position;
+  const inward = team === 'radiant' ? { x: 1, z: -1 } : { x: -1, z: 1 };
+  return { x: base.x + inward.x * 3, z: base.z + inward.z * 3 };
+}
+
 /** Two edge lanes, one central lane, and a real jungle between them. */
 export const LANES: readonly LaneDefinition[] = [
   { id: 'north', name: 'Корневая межа', width: 8.8, color: 0x655b46,
@@ -115,6 +122,40 @@ function towerPosition(lane:LaneDefinition,progress:number,team:TeamId):MapPoint
   const sign=normal.x*territory.x+normal.z*territory.z>=0?1:-1;
   return {x:center.x+normal.x*sign*6.6,z:center.z+normal.z*sign*6.6};
 }
+export function getBaseAncientTowerPositions(team: TeamId): MapPoint[] {
+  const base = team === 'radiant' ? MAP_BASES.southwest.position : MAP_BASES.northeast.position;
+  const inward = team === 'radiant' ? { x: 1, z: -1 } : { x: -1, z: 1 };
+  return [-1, 1].map((side, index) => ({
+    x: base.x + inward.x * (8 + index * 3) + side * 3.7,
+    z: base.z + inward.z * (8 + index * 3) + side * 3.7
+  }));
+}
+
+export function getBaseAncientPosition(team: TeamId): MapPoint {
+  const base = team === 'radiant' ? MAP_BASES.southwest.position : MAP_BASES.northeast.position;
+  const inward = team === 'radiant' ? { x: 1, z: -1 } : { x: -1, z: 1 };
+  return { x: base.x - inward.x * 3.2, z: base.z - inward.z * 3.2 };
+}
+
+export function getBaseBarracksPositions(team: TeamId): Array<{ laneId: LaneId; side: -1 | 1; position: MapPoint }> {
+  const progress = team === 'radiant' ? 0.06 : 0.94;
+  const territory = team === 'radiant' ? { x: -1, z: 1 } : { x: 1, z: -1 };
+  return LANES.flatMap(lane => {
+    const center = getPointOnPolyline(lane.points, progress);
+    const tangent = getTangent(lane.points, progress);
+    const normal = { x: -tangent.z, z: tangent.x };
+    const sign = normal.x * territory.x + normal.z * territory.z >= 0 ? 1 : -1;
+    return ([-1, 1] as const).map(side => ({
+      laneId: lane.id,
+      side,
+      position: {
+        x: center.x + normal.x * sign * side * 3.2,
+        z: center.z + normal.z * sign * side * 3.2
+      }
+    }));
+  });
+}
+
 export const TOWER_ANCHORS:readonly TowerAnchor[]=LANES.flatMap((lane)=>[
   {id:lane.id+'-radiant-t1',laneId:lane.id,team:'radiant' as const,tier:1 as const,progress:0.45,position:towerPosition(lane,0.45,'radiant')},
   {id:lane.id+'-radiant-t2',laneId:lane.id,team:'radiant' as const,tier:2 as const,progress:0.30,position:towerPosition(lane,0.30,'radiant')},
