@@ -70,8 +70,9 @@ export async function attachKayKitHeroRig(
     const play=(name:string,fade=.18,force=false)=>{
       const next=actions.get(name);
       if(!next||(!force&&name===activeName))return;
+      const previous=actions.get(activeName);
       next.reset().fadeIn(fade).play();
-      actions.get(activeName)?.crossFadeTo(next,fade,false);
+      if(previous&&previous!==next)previous.crossFadeTo(next,fade,false);
       activeName=name;
     };
 
