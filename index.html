@@ -4,53 +4,67 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="theme-color" content="#11170f" />
-  <title>ЧЕРНОЛЕС — MOBA</title>
+  <meta name="description" content="ЧЕРНОЛЕС — мрачная славянская фэнтези-MOBA." />
+  <title>ЧЕРНОЛЕС — Арена преданий</title>
 </head>
 <body>
   <div id="app">
-    <div class="topbar">
-      <div class="brand">ЧЕРНОЛЕС <span>БОЕВОЙ ПРОТОТИП</span></div>
-      <div class="match-meta"><span id="matchTimer">00:00</span><span id="score">СЧЁТ 0 : 0</span><span id="waveCount">ВОЛНА 0</span><span id="creepCount">0</span></div>
-      <button class="camera-mode" id="cameraMode" type="button" aria-pressed="true">КАМЕРА: НА ГЕРОЕ</button>
-    </div>
+    <header class="topbar">
+      <div class="brand"><span class="brand-sigil" aria-hidden="true">ᛟ</span><span class="brand-copy">ЧЕРНОЛЕС<small>АРЕНА ПРЕДАНИЙ</small></span></div>
+      <div class="match-meta" aria-label="Состояние матча">
+        <span class="match-time" id="matchTimer">00:00</span><span id="score">СЧЁТ 0 : 0</span><span id="waveCount">ВОЛНА 0</span><span class="creep-count" id="creepCount">0</span>
+      </div>
+      <div class="topbar-actions">
+        <button class="audio-toggle" id="audioToggle" type="button" aria-pressed="false">ЗВУК · ВЫКЛ</button>
+        <button class="camera-mode" id="cameraMode" type="button" aria-pressed="true">КАМЕРА · СЛЕДОМ</button>
+      </div>
+    </header>
 
-    <div class="minimap-panel">
-      <div class="mini-title">КАРТА БОЯ</div>
+    <aside class="minimap-panel" aria-label="Мини-карта матча">
+      <div class="panel-heading"><span>КАРТА БОЯ</span><i></i><small>01 / 03</small></div>
       <canvas id="minimap" width="180" height="180"></canvas>
-      <div class="mini-legend"><i class="radiant-dot"></i> ОБЕРЕГ <i class="dire-dot"></i> МОГИЛЬНИК</div>
-    </div>
+      <div class="mini-legend"><span><i class="radiant-dot"></i> ОБЕРЕГ</span><span><i class="dire-dot"></i> МОГИЛЬНИК</span></div>
+      <div class="mini-foot"><span>ТРИ ТРАКТА</span><span>ЧЁРНАЯ РЕКА</span></div>
+    </aside>
 
     <div class="hint" id="hint">ПКМ — приказ движения · A — атака · S — стоп · Q W E R — способности · C — обзор карты</div>
     <div class="status-text" id="statusText">Подготовка матча…</div>
 
-    <div class="bottom-hud">
-      <div class="hero-portrait">
-        <div class="portrait-mark">С</div>
-        <div class="hero-identity"><strong>Следопыт Межи</strong><span id="heroLevel">УРОВЕНЬ 1</span><span id="gold">600 ЗОЛОТА</span></div>
-      </div>
-      <div class="hero-bars">
-        <div class="bar-row"><span>HP</span><div class="bar"><i id="hpFill"></i></div><b id="heroHp">1000 / 1000</b></div>
-        <div class="bar-row"><span>MP</span><div class="bar mana"><i id="manaFill"></i></div><b id="heroMana">300 / 300</b></div>
-        <div class="xp-bar"><i id="xpFill"></i></div>
-      </div>
-      <div class="abilities">
-        <button class="ability" data-ability="q"><b>Q</b><span>РАСКОЛ</span><i class="cooldown"></i></button>
-        <button class="ability" data-ability="w"><b>W</b><span>ЖИВИЦА</span><i class="cooldown"></i></button>
-        <button class="ability" data-ability="e"><b>E</b><span>ШАГ</span><i class="cooldown"></i></button>
-        <button class="ability ultimate" data-ability="r"><b>R</b><span>ГНЕВ</span><i class="cooldown"></i></button>
-      </div>
-      <div class="shop">
-        <strong>ЛАВКА</strong>
-        <button data-item="blade">Клинок <small>260</small></button>
-        <button data-item="boots">Сапоги <small>300</small></button>
-        <button data-item="heart">Сердце <small>450</small></button>
-        <span id="shopMessage">Покупай у фонтана</span>
-      </div>
-    </div>
+    <aside class="enemy-status">
+      <div class="enemy-portrait atlas-cell atlas-lich" aria-hidden="true"></div>
+      <div class="enemy-copy"><span>ПРОТИВНИК</span><strong>КОЩЕЙ БЕССМЕРТНЫЙ</strong><small>СЛУЖИТ МОГИЛЬНИКУ</small></div>
+      <b id="botHp">900 HP</b>
+    </aside>
 
-    <div class="enemy-status"><span>ВРАЖЕСКИЙ ГЕРОЙ</span><b id="botHp">900 HP</b></div>
+    <section class="bottom-hud" aria-label="Панель героя">
+      <div class="hero-identity-card">
+        <div class="hero-portrait atlas-cell atlas-ranger" aria-label="Портрет Следопыта"></div>
+        <div class="hero-identity"><strong>СЛЕДОПЫТ МЕЖИ</strong><span id="heroLevel">УРОВЕНЬ 1</span><span class="gold-value" id="gold">600 ЗОЛОТА</span></div>
+      </div>
+      <div class="hero-vitals">
+        <div class="vital-row"><span class="vital-symbol">✦</span><span class="vital-label">ЖИЗНЬ</span><div class="bar"><i id="hpFill"></i></div><b id="heroHp">1000 / 1000</b></div>
+        <div class="vital-row"><span class="vital-symbol mana-symbol">◈</span><span class="vital-label">МАНА</span><div class="bar mana"><i id="manaFill"></i></div><b id="heroMana">300 / 300</b></div>
+        <div class="xp-track"><span>ОПЫТ</span><div class="xp-bar"><i id="xpFill"></i></div></div>
+      </div>
+      <div class="abilities" aria-label="Способности">
+        <button class="ability ability-q" data-ability="q" type="button" aria-label="Q — Раскол"><span class="ability-art atlas-cell atlas-q"></span><b>Q</b><span class="ability-name">РАСКОЛ</span><i class="cooldown"></i></button>
+        <button class="ability ability-w" data-ability="w" type="button" aria-label="W — Живица"><span class="ability-art atlas-cell atlas-w"></span><b>W</b><span class="ability-name">ЖИВИЦА</span><i class="cooldown"></i></button>
+        <button class="ability ability-e" data-ability="e" type="button" aria-label="E — Быстрый шаг"><span class="ability-art atlas-cell atlas-e"></span><b>E</b><span class="ability-name">ШАГ</span><i class="cooldown"></i></button>
+        <button class="ability ability-r ultimate" data-ability="r" type="button" aria-label="R — Гнев межи"><span class="ability-art atlas-cell atlas-r"></span><b>R</b><span class="ability-name">ГНЕВ</span><i class="cooldown"></i></button>
+      </div>
+      <div class="shop-panel">
+        <div class="shop-heading"><strong>ЛАВКА</strong><span>АРТЕФАКТЫ</span></div>
+        <div class="shop-items">
+          <button data-item="blade" type="button" aria-label="Купить Клинок за 260 золота"><span class="item-art atlas-cell atlas-blade"></span><span>КЛИНОК<small>260</small></span></button>
+          <button data-item="boots" type="button" aria-label="Купить Сапоги за 300 золота"><span class="item-art atlas-cell atlas-boots"></span><span>САПОГИ<small>300</small></span></button>
+          <button data-item="heart" type="button" aria-label="Купить Сердце за 450 золота"><span class="item-art atlas-cell atlas-heart"></span><span>СЕРДЦЕ<small>450</small></span></button>
+        </div>
+        <small id="shopMessage">ПОКУПАЙ У ФОНТАНА</small>
+      </div>
+    </section>
+
     <div class="game-over" id="gameOver" hidden>
-      <div class="game-over-card"><strong id="gameOverTitle">ПОБЕДА</strong><span>Древний пал. Матч завершён.</span><button id="restartMatch">НОВЫЙ МАТЧ</button></div>
+      <div class="game-over-card"><div class="game-over-mark">ᛟ</div><span class="game-over-kicker">ПЕСНЬ ЧЁРНОГО ЛЕСА</span><strong id="gameOverTitle">ПОБЕДА</strong><span>Древний пал. Матч завершён.</span><button id="restartMatch" type="button">НОВЫЙ МАТЧ</button></div>
     </div>
   </div>
   <script type="module" src="/src/main.ts"></script>
