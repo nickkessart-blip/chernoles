@@ -24,12 +24,15 @@ try{
   webgl2:Boolean(document.querySelector('#app > canvas:not(#world-health-overlay)')?.getContext('webgl2')),
   hero:document.querySelector('.hero-identity strong')?.textContent,
   minimap:document.querySelector('#minimap')?.getAttribute('width'),
+  fps:document.querySelector('#fpsCounter')?.textContent,
   score:document.querySelector('#score')?.textContent
  }));
  assert.match(state.title,/ЧЕРНОЛЕС/);
  assert.equal(state.webgl2,true,'WebGL2 must be available');
  assert.equal(state.hero,'СЛЕДОПЫТ МЕЖИ');
  assert.ok(state.minimap);
+ await page.locator('#fpsCounter').waitFor({state:'visible'});
+ await page.waitForFunction(()=>/\d+ FPS/.test(document.querySelector('#fpsCounter')?.textContent??''),null,{timeout:2500});
  await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('СЛЕДУЮЩАЯ ВОЛНА'),null,{timeout:1500});
  await page.keyboard.press('q');
  const startingPosition = await page.locator('#app').evaluate(el => ({
@@ -50,6 +53,18 @@ try{
   }));
   throw new Error('Hero did not leave the base: '+JSON.stringify(diagnostics)+'; '+String(error));
  }
+ const miniRect=await page.locator('#minimap').boundingBox();
+ assert.ok(miniRect);
+ await page.mouse.click(miniRect.x+miniRect.width*.53,miniRect.y+miniRect.height*.52,{button:'left'});
+ assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'false','left-click on minimap should release hero follow');
+ assert.ok(Number(await page.locator('#app').getAttribute('data-minimap-focus-count'))>0,'left-click on minimap should move the camera focus');
+ await page.mouse.click(miniRect.x+miniRect.width*.7,miniRect.y+miniRect.height*.45,{button:'right'});
+ assert.ok(Number(await page.locator('#app').getAttribute('data-minimap-move-count'))>0,'right-click on minimap should issue a movement order');
+ const zoomBefore=Number(await page.locator('#app').getAttribute('data-camera-zoom'));
+ await page.mouse.move(700,430);await page.mouse.wheel(0,-120);
+ await page.waitForFunction(value=>Number(document.querySelector('#app')?.dataset.cameraZoom)>value,zoomBefore,{timeout:1500});
+ await page.mouse.move(700,430);await page.mouse.down({button:'middle'});await page.mouse.move(735,450,{steps:4});await page.mouse.up({button:'middle'});
+ assert.ok(Number(await page.locator('#app').getAttribute('data-camera-drag-count'))>0,'middle mouse drag should pan the camera');
  const assetState = await page.evaluate(() => ({
   forest: document.documentElement.dataset.forestAssets,
   radiantRig: document.documentElement.dataset.radiantRig,
@@ -59,13 +74,15 @@ try{
  assert.equal(assetState.radiantRig,'loaded','player rig and animations must load');
  assert.equal(assetState.direRig,'loaded','enemy rig and animations must load');
  await page.keyboard.press('c');
- assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'false');
- await page.keyboard.press('c');
  assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true');
+ await page.keyboard.press('c');
+ assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'false');
  await page.keyboard.press('Escape');
  await page.waitForFunction(()=>document.pointerLockElement===null);
+ await page.keyboard.press('F1');
+ assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true','F1 should restore hero follow');
  await page.locator('[data-item="blade"]').click(); await page.setViewportSize({width:1024,height:768});
  await page.waitForFunction(()=>{const c=document.querySelector('#app > canvas:not(#world-health-overlay)');return c?.width===1024&&c?.height===768;});
  assert.deepEqual(pageErrors,[],'no uncaught page errors');
- console.log('Classic MOBA smoke passed: WebGL2, minimap, waves, abilities, shop, camera, right-click, resize.');
+ console.log('Classic MOBA smoke passed: WebGL2, minimap focus/move, camera zoom/drag/follow, FPS telemetry, waves, abilities, shop, right-click, resize.');
 }finally{await browser.close();}

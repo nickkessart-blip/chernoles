@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
 import { findPath, type NavigationPoint } from './game/navigation';
-import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
+import { LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, WATCH_SITES, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
 import { createGameAudio } from './game/audio';
 import { attachKayKitHeroRig, type AnimatedHeroRig } from './game/character-assets';
@@ -23,15 +23,21 @@ const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x0d1712);
 scene.fog=new THREE.Fog(0x111a14,86,164);
 const camera=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,.1,320);
-const cameraOffset=new THREE.Vector3(0,29,24);
+const baseCameraOffset=new THREE.Vector3(0,29,24);
+let cameraZoom=1;
+const cameraOffset=baseCameraOffset.clone();
 const cameraFocus=new THREE.Vector3(MAP_BASES.southwest.position.x,0,MAP_BASES.southwest.position.z);
+const cameraFollowTarget=new THREE.Vector3();
+const minimapGroundScratch=new THREE.Vector3();
+let cameraDragging=false;
+let lastCameraPointer={x:0,y:0};
 const desiredCameraPosition=new THREE.Vector3();
 let cameraLocked=true;
 camera.position.copy(cameraFocus).add(cameraOffset);camera.lookAt(cameraFocus);
 
 const frustumRaycaster=new THREE.Raycaster();
 const cameraGroundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
-const frustumCorners=[new THREE.Vector2(-1,-1),new THREE.Vector2(-1,1),new THREE.Vector2(1,-1),new THREE.Vector2(1,1)];
+const frustumCorners=[new THREE.Vector2(-1,-1),new THREE.Vector2(1,-1),new THREE.Vector2(1,1),new THREE.Vector2(-1,1)];
 function calculateCameraBounds(){
   const viewCamera=camera.clone();viewCamera.position.copy(cameraOffset);viewCamera.lookAt(0,0,0);viewCamera.updateMatrixWorld(true);
   let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -48,6 +54,13 @@ function calculateCameraBounds(){
   return {minX:x.min,maxX:x.max,minZ:z.min,maxZ:z.max};
 }
 let cameraBounds=calculateCameraBounds();
+function setCameraZoom(value:number){
+  cameraZoom=THREE.MathUtils.clamp(value,.72,1.55);
+  cameraOffset.copy(baseCameraOffset).multiplyScalar(cameraZoom);
+  cameraBounds=calculateCameraBounds();
+  app.dataset.cameraZoom=cameraZoom.toFixed(2);
+}
+app.dataset.cameraZoom='1.00';
 
 let renderer:THREE.WebGLRenderer;
 try{renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});}
@@ -75,6 +88,26 @@ function resizeWorldHealthOverlay(){
 }
 resizeWorldHealthOverlay();
 renderer.domElement.addEventListener('contextmenu',event=>event.preventDefault());
+renderer.domElement.addEventListener('wheel',event=>{
+  event.preventDefault();
+  if(event.deltaY!==0)setCameraZoom(cameraZoom*Math.exp(Math.sign(event.deltaY)*.12));
+},{passive:false});
+renderer.domElement.addEventListener('pointerdown',event=>{
+  if(event.button!==1)return;
+  event.preventDefault();cameraDragging=true;lastCameraPointer={x:event.clientX,y:event.clientY};
+  if(cameraLocked){cameraLocked=false;updateCameraButton();}
+  if(document.pointerLockElement===renderer.domElement)document.exitPointerLock();
+});
+document.addEventListener('pointermove',event=>{
+  if(!cameraDragging)return;
+  const dx=event.clientX-lastCameraPointer.x,dy=event.clientY-lastCameraPointer.y;
+  lastCameraPointer={x:event.clientX,y:event.clientY};
+  const scale=cameraOffset.y/Math.max(1,renderer.domElement.clientHeight)*1.65;
+  cameraFocus.x-=dx*scale;cameraFocus.z+=dy*scale*1.25;
+  app.dataset.cameraDragCount=String(Number(app.dataset.cameraDragCount||'0')+1);
+});
+document.addEventListener('pointerup',event=>{if(event.button===1)cameraDragging=false;});
+document.addEventListener('pointercancel',()=>{cameraDragging=false;});
 
 const hint=document.querySelector<HTMLDivElement>('#hint')!;
 const cameraButton=document.querySelector<HTMLButtonElement>('#cameraMode')!;
@@ -240,6 +273,7 @@ const projectileMaterials:Record<TeamId,THREE.MeshBasicMaterial>={
 const hitEffectGeometry=new THREE.SphereGeometry(.22,8,6);
 const hitEffectRingGeometry=new THREE.RingGeometry(.38,.62,24);
 const dummy=new THREE.Object3D();
+const worldProjectionScratch=new THREE.Vector3();
 const laneLengths=new Map<LaneId,number>();
 for(const lane of LANES){
   let length=0;
@@ -257,6 +291,7 @@ const scoreLabel=document.querySelector<HTMLElement>('#score')!;
 const timerLabel=document.querySelector<HTMLElement>('#matchTimer')!;
 const statusLabel=document.querySelector<HTMLElement>('#statusText')!;
 const creepCountLabel=document.querySelector<HTMLElement>('#creepCount')!;
+const fpsLabel=document.querySelector<HTMLElement>('#fpsCounter')!;
 const waveLabel=document.querySelector<HTMLElement>('#waveCount')!;
 const heroHpLabel=document.querySelector<HTMLElement>('#heroHp')!;
 const heroManaLabel=document.querySelector<HTMLElement>('#heroMana')!;
@@ -289,7 +324,14 @@ function toggleCamera(){
   else{const r=renderer.domElement.getBoundingClientRect();cursor.x=r.width/2;cursor.y=r.height/2;cursor.inside=true;updateCursor();requestPointer();}
 }
 cameraButton.addEventListener('click',toggleCamera);
-window.addEventListener('keydown',event=>{if(event.code==='KeyC'&&!event.repeat)toggleCamera();});
+window.addEventListener('keydown',event=>{
+  if(event.code==='KeyC'&&!event.repeat)toggleCamera();
+  else if(event.code==='F1'&&!event.repeat){
+    event.preventDefault();cameraLocked=true;updateCameraButton();
+    if(document.pointerLockElement===renderer.domElement)document.exitPointerLock();
+    setStatus('Камера возвращена к герою.',1.8);
+  }
+});
 updateCameraButton();updateHint();
 
 function collides(x:number,z:number,radius:number):boolean{
@@ -376,7 +418,7 @@ function damageBuilding(building:StructureState,damage:number,award=true,sourceT
 }
 function deactivateCreep(unit:CreepUnit,killer:TeamId,heroLastHit=false){
   if(!unit.active)return;
-  unit.active=false;creepSlots[unit.team][unit.slot]=null;
+  unit.active=false;creepMeshes[unit.team].setMatrixAt(unit.slot,zeroMatrix);creepMeshes[unit.team].instanceMatrix.needsUpdate=true;creepSlots[unit.team][unit.slot]=null;
   const rewards=calculateCreepRewards({playerTeam:'radiant',creepTeam:unit.team,killerTeam:killer,heroLastHit,
     heroAlive:hero.alive,heroDistance:distanceXZ(player.position,unit),bounty:unit.bounty,experience:unit.experience});
   gold+=rewards.gold;
@@ -738,7 +780,8 @@ function moveHero(dt:number){
 }
 
 const clock=new THREE.Clock();
-let minimapTimer=0,hudTimer=0;
+let minimapTimer=0,hudTimer=0,healthOverlayTimer=0,mapUpdateTimer=0;
+let fpsFrameCount=0,fpsElapsed=0,lastFrameTime=performance.now();
 function drawMinimap(){
   const ctx=miniContext,w=miniMap.width,h=miniMap.height;
   ctx.clearRect(0,0,w,h);ctx.fillStyle='#18221a';ctx.fillRect(0,0,w,h);
@@ -747,10 +790,41 @@ function drawMinimap(){
   ctx.strokeStyle='#293e3b';ctx.lineWidth=7;ctx.beginPath();
   RIVER_PATH.forEach((p,i)=>{if(i===0)ctx.moveTo(px(p.x),py(p.z));else ctx.lineTo(px(p.x),py(p.z));});ctx.stroke();
   for(const lane of LANES){ctx.strokeStyle='#8c7958';ctx.lineWidth=4;ctx.beginPath();lane.points.forEach((p,i)=>{if(i===0)ctx.moveTo(px(p.x),py(p.z));else ctx.lineTo(px(p.x),py(p.z));});ctx.stroke();}
-  for(const b of buildings.filter(b=>b.kind==='tower'&&b.alive)){ctx.fillStyle=b.team==='radiant'?'#9dbd77':'#d18b70';ctx.fillRect(px(b.position.x)-2,py(b.position.z)-2,4,4);}
+  for(const base of [MAP_BASES.southwest,MAP_BASES.northeast]){
+    ctx.fillStyle=base.id===MAP_BASES.southwest.id?'#a9cc7d':'#d18b73';
+    ctx.fillRect(px(base.position.x)-4,py(base.position.z)-4,8,8);
+  }
+  for(const camp of NEUTRAL_CAMPS){
+    ctx.fillStyle='#b9a77a';ctx.fillRect(px(camp.position.x)-1.5,py(camp.position.z)-1.5,3,3);
+  }
+  for(const objective of OBJECTIVE_SITES){
+    ctx.fillStyle='#e2c47e';ctx.strokeStyle='rgba(12,17,12,.9)';ctx.lineWidth=1.5;
+    ctx.beginPath();ctx.moveTo(px(objective.position.x),py(objective.position.z)-4);
+    ctx.lineTo(px(objective.position.x)+4,py(objective.position.z));
+    ctx.lineTo(px(objective.position.x),py(objective.position.z)+4);
+    ctx.lineTo(px(objective.position.x)-4,py(objective.position.z));ctx.closePath();ctx.fill();ctx.stroke();
+  }
+  for(const p of WATCH_SITES){
+    ctx.fillStyle='#8eaaa0';ctx.beginPath();ctx.arc(px(p.x),py(p.z),2,0,Math.PI*2);ctx.fill();
+  }
+  for(const b of buildings.filter(b=>b.kind==='tower'&&b.alive)){
+    ctx.fillStyle=b.team==='radiant'?'#9dbd77':'#d18b70';ctx.fillRect(px(b.position.x)-2,py(b.position.z)-2,4,4);
+  }
   ctx.fillStyle='#c9dc91';ctx.beginPath();ctx.arc(px(player.position.x),py(player.position.z),4,0,Math.PI*2);ctx.fill();
   if(enemyHero.alive){ctx.fillStyle='#df705c';ctx.beginPath();ctx.arc(px(bot.position.x),py(bot.position.z),4,0,Math.PI*2);ctx.fill();}
   for(const c of creeps){if(!c.active)continue;ctx.fillStyle=c.team==='radiant'?'#aacb83':'#cf8b74';ctx.fillRect(px(c.x)-1,py(c.z)-1,2,2);}
+  camera.updateMatrixWorld(true);
+  ctx.strokeStyle='rgba(239,215,160,.95)';ctx.lineWidth=1.35;ctx.beginPath();
+  let footprintPoints=0;
+  for(const corner of frustumCorners){
+    frustumRaycaster.setFromCamera(corner,camera);
+    const hit=frustumRaycaster.ray.intersectPlane(cameraGroundPlane,minimapGroundScratch);
+    if(!hit)break;
+    const x=px(hit.x),y=py(hit.z);
+    if(footprintPoints===0)ctx.moveTo(x,y);else ctx.lineTo(x,y);
+    footprintPoints++;
+  }
+  if(footprintPoints===4){ctx.closePath();ctx.stroke();}
 }
 function updateHud(){
   hpFill.style.width=(hero.stats.health/hero.stats.maxHealth*100)+'%';
@@ -771,16 +845,15 @@ function updateHud(){
 }
 function updateCreepInstances(){
   for(const team of ['radiant','dire'] as const){
-    const mesh=creepMeshes[team];
-    for(let i=0;i<MAX_CREEPS;i++){
-      const c=creepSlots[team][i];
-      if(c?.active){
-        dummy.position.set(c.x,.62,c.z);const s=c.role==='siege'?1.18:c.role==='ranged'?.92:.78;
-        const pulse=c.attackAnimation>0?1+Math.sin((c.attackAnimation/.2)*Math.PI)*.13:1;
-        dummy.scale.set(s*pulse,s*pulse,s*pulse);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
-      }else mesh.setMatrixAt(i,zeroMatrix);
+    const mesh=creepMeshes[team];let dirty=false;
+    for(const c of creeps){
+      if(!c.active||c.team!==team)continue;
+      dummy.position.set(c.x,.62,c.z);const s=c.role==='siege'?1.18:c.role==='ranged'?.92:.78;
+      const pulse=c.attackAnimation>0?1+Math.sin((c.attackAnimation/.2)*Math.PI)*.13:1;
+      dummy.scale.set(s*pulse,s*pulse,s*pulse);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();
+      mesh.setMatrixAt(c.slot,dummy.matrix);dirty=true;
     }
-    mesh.instanceMatrix.needsUpdate=true;
+    if(dirty)mesh.instanceMatrix.needsUpdate=true;
   }
 }
 function updateHeroAttackAnimations(dt:number){
@@ -798,7 +871,7 @@ function updateHeroAttackAnimations(dt:number){
   botHead.rotation.y=Math.sin(gameTime*.8)*.04;
 }
 function projectWorldPoint(x:number,y:number,z:number):{x:number;y:number}|undefined{
-  const point=new THREE.Vector3(x,y,z).project(camera);
+  const point=worldProjectionScratch.set(x,y,z).project(camera);
   if(point.z< -1||point.z>1||point.x< -1.05||point.x>1.05||point.y< -1.05||point.y>1.05)return;
   return {x:(point.x*.5+.5)*window.innerWidth,y:(-.5*point.y+.5)*window.innerHeight};
 }
@@ -854,6 +927,15 @@ function updateMinimap(dt:number){
 
 function animate(){
   requestAnimationFrame(animate);
+  const frameNow=performance.now(),frameDelta=Math.max(0,(frameNow-lastFrameTime)/1000);
+  lastFrameTime=frameNow;fpsFrameCount++;fpsElapsed+=frameDelta;
+  if(fpsElapsed>=.5){
+    const measuredFps=fpsFrameCount/fpsElapsed,fps=Math.round(measuredFps);
+    fpsLabel.textContent=fps+' FPS';fpsLabel.classList.toggle('is-low',fps<55);
+    fpsLabel.title='Среднее время кадра: '+(1000/measuredFps).toFixed(1)+' мс';
+    app.dataset.fps=String(fps);app.dataset.frameTime=(1000/measuredFps).toFixed(1);
+    fpsFrameCount=0;fpsElapsed=0;
+  }
   const dt=Math.min(clock.getDelta(),.04);
   if(!gameOver){
     gameTime+=dt;waveTimer-=dt;heroMana=Math.min(maxMana,heroMana+5*dt);
@@ -881,8 +963,8 @@ function animate(){
     updateHudTimer(dt);updateMinimap(dt);
   }
   if(cameraLocked){
-    const focus=new THREE.Vector3(player.position.x,0,player.position.z);
-    cameraFocus.lerp(focus,1-Math.exp(-dt*7));
+    cameraFollowTarget.set(player.position.x,0,player.position.z);
+    cameraFocus.lerp(cameraFollowTarget,1-Math.exp(-dt*7));
   }else if(cursor.inside){
     const r=renderer.domElement.getBoundingClientRect(),edge=28;
     let x=0,z=0;
@@ -893,11 +975,14 @@ function animate(){
   }
   cameraFocus.x=THREE.MathUtils.clamp(cameraFocus.x,cameraBounds.minX,cameraBounds.maxX);
   cameraFocus.z=THREE.MathUtils.clamp(cameraFocus.z,cameraBounds.minZ,cameraBounds.maxZ);
+  app.dataset.cameraFocusX=cameraFocus.x.toFixed(2);app.dataset.cameraFocusZ=cameraFocus.z.toFixed(2);
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
   camera.position.lerp(desiredCameraPosition,1-Math.exp(-dt*7));camera.lookAt(cameraFocus);
-  map.update(gameTime);
+  mapUpdateTimer+=dt;
+  if(mapUpdateTimer>=1/30){mapUpdateTimer%=1/30;map.update(gameTime);}
   renderer.render(scene,camera);
-  updateWorldHealthOverlay();
+  healthOverlayTimer+=dt;
+  if(healthOverlayTimer>=1/30){healthOverlayTimer%=1/30;updateWorldHealthOverlay();}
 }
 animate();
 
@@ -908,12 +993,28 @@ window.addEventListener('resize',()=>{
   const r=renderer.domElement.getBoundingClientRect();cursor.x=THREE.MathUtils.clamp(cursor.x,0,r.width);cursor.y=THREE.MathUtils.clamp(cursor.y,0,r.height);updateCursor();
 });
 
-function positionMiniClick(event:MouseEvent){
-  const r=miniMap.getBoundingClientRect(),x=(event.clientX-r.left)/r.width,z=(event.clientY-r.top)/r.height;
-  issueMove(MAP_BOUNDS.minX+x*(MAP_BOUNDS.maxX-MAP_BOUNDS.minX),MAP_BOUNDS.minZ+z*(MAP_BOUNDS.maxZ-MAP_BOUNDS.minZ));
+function minimapWorldPosition(event:PointerEvent){
+  const r=miniMap.getBoundingClientRect();
+  const u=THREE.MathUtils.clamp((event.clientX-r.left)/r.width,0,1),v=THREE.MathUtils.clamp((event.clientY-r.top)/r.height,0,1);
+  return {x:MAP_BOUNDS.minX+u*(MAP_BOUNDS.maxX-MAP_BOUNDS.minX),z:MAP_BOUNDS.minZ+v*(MAP_BOUNDS.maxZ-MAP_BOUNDS.minZ)};
+}
+function focusFromMinimap(event:PointerEvent){
+  const target=minimapWorldPosition(event);cameraLocked=false;
+  if(document.pointerLockElement===renderer.domElement)document.exitPointerLock();
+  cameraFocus.set(target.x,0,target.z);updateCameraButton();
+  app.dataset.minimapFocusCount=String(Number(app.dataset.minimapFocusCount||'0')+1);
+  setStatus('Обзор перемещён на выбранный участок карты.',1.5);
+}
+function moveFromMinimap(event:PointerEvent){
+  const target=minimapWorldPosition(event);
+  app.dataset.minimapMoveCount=String(Number(app.dataset.minimapMoveCount||'0')+1);
+  issueMove(target.x,target.z);
 }
 miniMap.addEventListener('contextmenu',e=>e.preventDefault());
-miniMap.addEventListener('pointerdown',event=>{if(event.button===0)positionMiniClick(event);});
+miniMap.addEventListener('pointerdown',event=>{
+  if(event.button===0){event.preventDefault();focusFromMinimap(event);}
+  else if(event.button===2){event.preventDefault();moveFromMinimap(event);}
+});
 
 function startMatch(){
   spawnWave();waveTimer=30;updateHud();drawMinimap();

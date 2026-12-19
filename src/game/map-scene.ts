@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
-  BRIDGES, FOREST_ZONES, LANES, MAP_BASES, NEUTRAL_CAMPS, RIVER_PATH,
+  BRIDGES, FOREST_ZONES, LANES, MAP_BASES, NEUTRAL_CAMPS, OBJECTIVE_SITES, WATCH_SITES, RIVER_PATH,
   RIVER_BANK_WIDTH, RIVER_WIDTH, TOWER_ANCHORS, getPointOnPolyline,
   getBaseAncientPosition, getBaseAncientTowerPositions, getBaseBarracksPositions,
   distanceToPolyline, type LaneId, type MapPoint, type TeamId
@@ -78,7 +78,7 @@ function createRiverMaterial():{material:THREE.ShaderMaterial;time:{value:number
   const material=new THREE.ShaderMaterial({
     uniforms:{uTime:time},
     vertexShader:'varying vec2 vUv;\nvoid main(){vUv=uv;vec4 world=modelMatrix*vec4(position,1.0);gl_Position=projectionMatrix*viewMatrix*world;}',
-    fragmentShader:'precision highp float;\nuniform float uTime;\nvarying vec2 vUv;\nvoid main(){float a=sin(vUv.y*58.0-uTime*1.55+sin(vUv.x*17.0+uTime*.65)*1.8);float b=sin(vUv.y*31.0-uTime*.82+vUv.x*23.0);float c=smoothstep(.72,.98,a*.48+b*.37+.42);float r=smoothstep(.84,.98,sin(vUv.y*110.0-uTime*2.2+sin(vUv.x*34.0)*.7));vec3 deep=vec3(.025,.105,.105);vec3 teal=vec3(.065,.205,.185);vec3 color=mix(deep,teal,.35+.22*b);color+=vec3(.11,.22,.16)*c;color+=vec3(.09,.17,.13)*r;gl_FragColor=vec4(color,.94);}',
+    fragmentShader:'precision highp float;\nuniform float uTime;\nvarying vec2 vUv;\nvoid main(){float drift=sin(vUv.x*8.0+vUv.y*5.0+uTime*.17);float ripple=sin(vUv.y*24.0-vUv.x*7.0-uTime*.25);float glint=smoothstep(.68,.92,drift*.25+ripple*.28+.34);vec3 deep=vec3(.014,.038,.035);vec3 mid=vec3(.035,.075,.062);vec3 color=mix(deep,mid,.28+.18*drift);color+=vec3(.035,.065,.044)*glint;gl_FragColor=vec4(color,.92);}',
     transparent:true,depthWrite:false,side:THREE.DoubleSide
   });
   return {material,time};
@@ -291,6 +291,41 @@ function addCampLandmark(scene:THREE.Scene,p:MapPoint,index:number):void{
   (group.userData as {rune:THREE.Mesh;glow:THREE.MeshStandardMaterial}).glow=glow;
   addLantern(scene,{x:p.x+2.2,z:p.z+1.7},0xb7d58d);
 }
+
+function addObjectiveLandmarks(scene:THREE.Scene):void{
+  const stone=mat(0x504b40,.96),edge=mat(0x716955,.9,.08);
+  const objectiveBases=new THREE.InstancedMesh(new THREE.CylinderGeometry(2.45,3.25,.62,9),stone,OBJECTIVE_SITES.length);
+  const objectiveRings=new THREE.InstancedMesh(new THREE.TorusGeometry(2.68,.065,5,28),new THREE.MeshBasicMaterial({color:0xb39a69,transparent:true,opacity:.58}),OBJECTIVE_SITES.length);
+  const monoliths=new THREE.InstancedMesh(new THREE.BoxGeometry(.72,3.1,.72),edge,OBJECTIVE_SITES.length*4);
+  const cores=new THREE.InstancedMesh(new THREE.DodecahedronGeometry(.82,1),new THREE.MeshStandardMaterial({color:0xffffff,emissive:0x42513b,emissiveIntensity:.9,roughness:.42}),OBJECTIVE_SITES.length);
+  const watchPillars=new THREE.InstancedMesh(new THREE.CylinderGeometry(.42,.72,2.35,6),stone,WATCH_SITES.length);
+  const watchCrystals=new THREE.InstancedMesh(new THREE.OctahedronGeometry(.38),new THREE.MeshStandardMaterial({color:0x9cae91,emissive:0x455b43,emissiveIntensity:1.05,roughness:.3}),WATCH_SITES.length);
+  const dummy=new THREE.Object3D(),color=new THREE.Color();
+  for(let i=0;i<OBJECTIVE_SITES.length;i++){
+    const objective=OBJECTIVE_SITES[i],accent=color.setHex(objective.accent);
+    dummy.position.set(objective.position.x,.31,objective.position.z);dummy.rotation.set(0,0,0);dummy.scale.set(1,1,1);dummy.updateMatrix();objectiveBases.setMatrixAt(i,dummy.matrix);
+    dummy.position.y=.66;dummy.rotation.x=Math.PI/2;dummy.scale.set(1,1,1);dummy.updateMatrix();objectiveRings.setMatrixAt(i,dummy.matrix);
+    cores.setColorAt(i,accent.clone());
+    dummy.position.set(objective.position.x,2.75,objective.position.z);dummy.rotation.set(.15,i*Math.PI*.5,.12);dummy.scale.set(1,1,1);dummy.updateMatrix();cores.setMatrixAt(i,dummy.matrix);
+    for(let side=0;side<4;side++){
+      const angle=side*Math.PI/2+i*.35;
+      dummy.position.set(objective.position.x+Math.cos(angle)*3.25,1.42,objective.position.z+Math.sin(angle)*3.25);
+      dummy.rotation.set(0,-angle,0);dummy.scale.set(1,1,1);dummy.updateMatrix();monoliths.setMatrixAt(i*4+side,dummy.matrix);
+      monoliths.setColorAt(i*4+side,accent.clone().lerp(new THREE.Color(0x625b4b),.78));
+    }
+  }
+  for(let i=0;i<WATCH_SITES.length;i++){
+    const p=WATCH_SITES[i];
+    dummy.position.set(p.x,1.18,p.z);dummy.rotation.set(0,i*.7,0);dummy.scale.set(1,1,1);dummy.updateMatrix();watchPillars.setMatrixAt(i,dummy.matrix);
+    dummy.position.set(p.x,2.55,p.z);dummy.rotation.set(.25,i*.9,.12);dummy.scale.set(1,1,1);dummy.updateMatrix();watchCrystals.setMatrixAt(i,dummy.matrix);
+  }
+  for(const mesh of [objectiveBases,objectiveRings,monoliths,cores,watchPillars,watchCrystals]){
+    mesh.instanceMatrix.needsUpdate=true;
+    if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+    mesh.frustumCulled=true;scene.add(mesh);
+  }
+}
+
 function createBuilding(scene:THREE.Scene,data:{id:string;team:TeamId;kind:StructureKind;laneId?:LaneId;tier?:number;progress?:number;position:MapPoint},colliders:MapCollider[]):StructureState{
   const group=new THREE.Group();group.name=data.id;
   const radiant=data.team==='radiant',teamColor=radiant?0x88aa70:0xb66c5b;
@@ -369,6 +404,7 @@ export function buildClassicMap(scene:THREE.Scene):BuiltMapScene{
   const fallbackForest=addTrees(scene,colliders,trees,windTime);
   addKayKitForest(scene,trees,windTime,fallbackForest);
   addForestFloorDetails(scene);NEUTRAL_CAMPS.forEach((camp,index)=>addCampLandmark(scene,camp.position,index));
+  addObjectiveLandmarks(scene);
   for(const anchor of TOWER_ANCHORS)buildings.push(createBuilding(scene,{id:anchor.id,team:anchor.team,kind:'tower',laneId:anchor.laneId,tier:anchor.tier,progress:anchor.progress,position:anchor.position},colliders));
   addFortress(scene,'radiant',buildings,colliders);addFortress(scene,'dire',buildings,colliders);
   const fireflies=addFireflies(scene),lanterns=scene.children.filter(child=>child.name==='rune-lantern');
