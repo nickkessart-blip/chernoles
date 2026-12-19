@@ -11,8 +11,13 @@ scene.background = backgroundColor;
 scene.fog = new THREE.FogExp2(dayColor.clone(), 0.018);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
-camera.position.set(0, 29, 24);
-camera.lookAt(0, 0, 0);
+const cameraOffset = new THREE.Vector3(0, 29, 24);
+const cameraFocus = new THREE.Vector3(0, 0, 0);
+const desiredCameraPosition = new THREE.Vector3();
+let cameraLocked = true;
+const edgePanPointer = { x: 0, y: 0, inside: false };
+camera.position.copy(cameraOffset);
+camera.lookAt(cameraFocus);
 
 let renderer: THREE.WebGLRenderer;
 try {
@@ -27,6 +32,15 @@ renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.prepend(renderer.domElement);
 renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
+renderer.domElement.addEventListener('pointermove', (event) => {
+  const rect = renderer.domElement.getBoundingClientRect();
+  edgePanPointer.x = event.clientX - rect.left;
+  edgePanPointer.y = event.clientY - rect.top;
+  edgePanPointer.inside = true;
+});
+renderer.domElement.addEventListener('pointerleave', () => {
+  edgePanPointer.inside = false;
+});
 
 const ambient = new THREE.HemisphereLight(0xb9c9b0, 0x34372c, 1.55);
 scene.add(ambient);
@@ -54,8 +68,63 @@ const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ c
 const trunkMat = mat(0x493326);
 const pineMat = mat(0x263c2d);
 const deadMat = mat(0x858879);
-const stoneMat = mat(0x62685a);
 const treeColliders: Array<{ x: number; z: number; r: number }> = [];
+
+// Flat procedural cobble texture: visual ground dressing only, never a movement blocker.
+function createStoneGroundTexture(): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('Could not create stone ground texture');
+  context.clearRect(0, 0, 128, 128);
+  for (let row = 0; row < 4; row++) {
+    for (let column = 0; column < 4; column++) {
+      const seed = row * 17 + column * 29;
+      const cx = 18 + column * 32 + (row % 2) * 8;
+      const cy = 17 + row * 32;
+      context.save();
+      context.translate(cx, cy);
+      context.rotate(Math.sin(seed) * 0.22);
+      context.beginPath();
+      for (let point = 0; point < 7; point++) {
+        const angle = (point / 7) * Math.PI * 2;
+        const wobble = 10 + Math.sin(seed + point * 2.1) * 2.4;
+        const px = Math.cos(angle) * wobble * 1.25;
+        const py = Math.sin(angle) * wobble * 0.82;
+        if (point === 0) context.moveTo(px, py);
+        else context.lineTo(px, py);
+      }
+      context.closePath();
+      const shade = 76 + ((seed * 13) % 35);
+      context.fillStyle = `rgba(${shade},${shade + 3},${shade - 4},0.96)`;
+      context.strokeStyle = 'rgba(24,30,25,0.88)';
+      context.lineWidth = 2.4;
+      context.fill();
+      context.stroke();
+      context.beginPath();
+      context.moveTo(-5, -4);
+      context.lineTo(1, -7);
+      context.lineTo(6, -3);
+      context.strokeStyle = 'rgba(174,177,157,0.28)';
+      context.lineWidth = 1.2;
+      context.stroke();
+      context.restore();
+    }
+  }
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  texture.anisotropy = 2;
+  return texture;
+}
+const stoneGroundMaterial = new THREE.MeshStandardMaterial({
+  map: createStoneGroundTexture(),
+  transparent: true,
+  alphaTest: 0.025,
+  roughness: 1,
+  side: THREE.DoubleSide,
+  depthWrite: false
+});
 
 function addTree(x: number, z: number, dead = false, scale = 1) {
   const group = new THREE.Group();
@@ -82,12 +151,15 @@ function addTree(x: number, z: number, dead = false, scale = 1) {
   treeColliders.push({ x, z, r: 0.62 * scale });
 }
 
-function addStone(x: number, z: number, scale = 1) {
-  const rock = new THREE.Mesh(new THREE.DodecahedronGeometry(0.8, 0), stoneMat);
-  rock.position.set(x, 0.45 * scale, z);
-  rock.scale.set(1.1 * scale, 0.75 * scale, 0.9 * scale);
-  scene.add(rock);
-  treeColliders.push({ x, z, r: 0.55 * scale });
+function addStonePatch(x: number, z: number, scale = 1) {
+  const stones = new THREE.Mesh(
+    new THREE.PlaneGeometry(2.6 * scale, 1.9 * scale),
+    stoneGroundMaterial
+  );
+  stones.rotation.x = -Math.PI / 2;
+  stones.rotation.z = Math.sin(x * 1.7 + z * 0.9) * 0.65;
+  stones.position.set(x, 0.012, z);
+  scene.add(stones);
 }
 
 for (let i = 0; i < 18; i++) {
@@ -95,7 +167,9 @@ for (let i = 0; i < 18; i++) {
   addTree(-9 - (i % 3) * 1.5, z, i % 5 === 0, 0.85 + (i % 4) * 0.12);
   addTree(9 + (i % 4) * 1.2, z + 0.7, i % 6 === 0, 0.9 + (i % 3) * 0.16);
 }
-for (let i = 0; i < 16; i++) addStone(-6 + (i % 4) * 3.8, -15 + Math.floor(i / 4) * 9, 0.55 + (i % 3) * 0.18);
+for (let i = 0; i < 16; i++) {
+  addStonePatch(-6 + (i % 4) * 3.8, -15 + Math.floor(i / 4) * 9, 0.55 + (i % 3) * 0.18);
+}
 
 // Forest-creep camp: a distinct wet clearing beyond the main lane.
 const camp = new THREE.Mesh(
@@ -151,6 +225,29 @@ selection.position.y = 0.025;
 player.add(selection);
 player.position.set(-2.2, 0, 5);
 scene.add(player);
+cameraFocus.copy(player.position);
+camera.position.set(player.position.x + cameraOffset.x, cameraOffset.y, player.position.z + cameraOffset.z);
+camera.lookAt(cameraFocus);
+
+const cameraButton = document.querySelector<HTMLButtonElement>('#cameraMode');
+function updateCameraButton() {
+  if (!cameraButton) return;
+  cameraButton.textContent = cameraLocked ? 'КАМЕРА: НА ГЕРОЕ' : 'КАМЕРА: СВОБОДНАЯ';
+  cameraButton.setAttribute('aria-pressed', String(cameraLocked));
+  cameraButton.title = cameraLocked
+    ? 'Камера следует за героем. Нажми, чтобы включить обзор карты.'
+    : 'Веди курсор к краям игрового поля, чтобы перемещать камеру. Нажми, чтобы вернуться к герою.';
+}
+function toggleCameraMode() {
+  cameraLocked = !cameraLocked;
+  if (cameraLocked) cameraFocus.copy(player.position);
+  updateCameraButton();
+}
+cameraButton?.addEventListener('click', toggleCameraMode);
+window.addEventListener('keydown', (event) => {
+  if (event.code === 'KeyC' && !event.repeat) toggleCameraMode();
+});
+updateCameraButton();
 
 // Enemy camp target.
 const enemy = new THREE.Group();
@@ -193,7 +290,7 @@ const heroRange = new THREE.Mesh(
 );
 heroRange.rotation.x = -Math.PI / 2;
 heroRange.position.y = 0.045;
-heroRange.visible = false;
+heroRange.visible = true;
 player.add(heroRange);
 const enemyRange = new THREE.Mesh(
   new THREE.RingGeometry(enemyCombat.stats.attackRange - 0.04, enemyCombat.stats.attackRange, 40),
@@ -297,7 +394,7 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
 
 const clock = new THREE.Clock();
 let worldTime = 0;
-const dayDuration = 100;
+const dayDuration = 180;
 const daylight = new THREE.Color(0x536451);
 const night = new THREE.Color(0x101715);
 const dayFog = new THREE.Color(0x536451);
@@ -306,7 +403,7 @@ function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
   worldTime = (worldTime + dt) % dayDuration;
-  const cycle = (Math.sin((worldTime / dayDuration) * Math.PI * 2 - Math.PI / 2) + 1) / 2;
+  const cycle = (Math.cos((worldTime / dayDuration) * Math.PI * 2) + 1) / 2;
   const nightFactor = 1 - cycle;
   backgroundColor.copy(night).lerp(daylight, cycle);
   scene.fog!.color.copy(nightFog).lerp(dayFog, cycle);
@@ -395,6 +492,31 @@ function animate() {
       }
     }
   }
+  if (cameraLocked) {
+    const followPoint = new THREE.Vector3(player.position.x, 0, player.position.z);
+    cameraFocus.lerp(followPoint, 1 - Math.exp(-dt * 7));
+  } else if (edgePanPointer.inside) {
+    const rect = renderer.domElement.getBoundingClientRect();
+    const edgeMargin = 20;
+    let panX = 0;
+    let panZ = 0;
+    if (edgePanPointer.x < edgeMargin) panX -= 1;
+    if (edgePanPointer.x > rect.width - edgeMargin) panX += 1;
+    if (edgePanPointer.y < edgeMargin) panZ -= 1;
+    if (edgePanPointer.y > rect.height - edgeMargin) panZ += 1;
+    const panLength = Math.hypot(panX, panZ);
+    if (panLength > 0) {
+      const edgePanSpeed = 13;
+      cameraFocus.x += (panX / panLength) * edgePanSpeed * dt;
+      cameraFocus.z += (panZ / panLength) * edgePanSpeed * dt;
+    }
+  }
+  cameraFocus.x = THREE.MathUtils.clamp(cameraFocus.x, -25, 25);
+  cameraFocus.z = THREE.MathUtils.clamp(cameraFocus.z, -25, 25);
+  desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
+  camera.position.lerp(desiredCameraPosition, 1 - Math.exp(-dt * 7));
+  camera.lookAt(cameraFocus);
+
   renderer.render(scene, camera);
 }
 animate();
