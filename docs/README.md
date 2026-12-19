@@ -7,6 +7,7 @@
 - [GAMEPLAY_SYSTEMS.md](GAMEPLAY_SYSTEMS.md) — бой, крипы, башни, экономика, лес, туман войны.
 - [CHARACTERS.md](CHARACTERS.md) — предварительный ростер и роли.
 - [MAP_DESIGN.md](MAP_DESIGN.md) — структура карты и проходимость.
+- [MOBA_MAP_RESEARCH.md](MOBA_MAP_RESEARCH.md) — исследование классических MOBA-карт и адаптация принципов.
 
 ## Техническая часть
 - [ARCHITECTURE.md](ARCHITECTURE.md) — фактическая и целевая архитектура.
