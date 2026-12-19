@@ -41,11 +41,21 @@ try{
  const startingPosition = await page.locator('#app').evaluate(el => ({
   x: Number(el.dataset.heroX), z: Number(el.dataset.heroZ)
  }));
- await page.locator('#app > canvas:not(#world-health-overlay)').click({button:'right',position:{x:650,y:440}});
- await page.waitForFunction(({x,z}) => {
-  const app = document.querySelector('#app');
-  return Math.hypot(Number(app?.dataset.heroX)-x, Number(app?.dataset.heroZ)-z) > 0.35;
- }, startingPosition, {timeout:5000});
+ await page.locator('#app > canvas:not(#world-health-overlay)').click({button:'right',position:{x:820,y:400}});
+ try {
+  await page.waitForFunction(({x,z}) => {
+   const app = document.querySelector('#app');
+   return Math.hypot(Number(app?.dataset.heroX)-x, Number(app?.dataset.heroZ)-z) > 0.35;
+  }, startingPosition, {timeout:5000});
+ } catch (error) {
+  const diagnostics=await page.locator('#app').evaluate(el=>({
+   heroX:el.dataset.heroX,heroZ:el.dataset.heroZ,moveCommand:el.dataset.moveCommand,
+   moveRouteLength:el.dataset.moveRouteLength,moveTarget:el.dataset.moveTarget,
+   rightClickCount:el.dataset.rightClickCount,rightClickGroundHit:el.dataset.rightClickGroundHit,
+   status:document.querySelector('#statusText')?.textContent
+  }));
+  throw new Error('Hero did not leave the base: '+JSON.stringify(diagnostics)+'; '+String(error));
+ }
  const assetState = await page.evaluate(() => ({
   forest: document.documentElement.dataset.forestAssets,
   radiantRig: document.documentElement.dataset.radiantRig,
