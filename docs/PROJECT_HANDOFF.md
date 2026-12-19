@@ -29,10 +29,10 @@
 
 ### Репозиторий и сборка
 - Ветка: `main`.
-- Последний проверенный commit до browser smoke automation: `ed66725ad51338e9555a047dff6714fb66b92cbd`.
+- Последний commit: `b889fbe0a8291e9e1c2f54e05ae35d70357b8cf6`. Browser smoke automation добавлена в `daf184a`; последующие коммиты `7cf9b90` и `b889fbe` запускают Vite preview перед тестом.
 - Клиентский прототип: `src/main.ts`, `src/style.css`, `index.html`.
 - Боевые чистые функции: `src/game/combat.ts`.
-- Сборка: `npm run build` (валидация ассетов, TypeScript, Vite); CI и Pages выполняют `npm audit` и `npm run test:smoke` (Chromium/WebGL2).
+- Сборка: `npm run build` (валидация ассетов, TypeScript, Vite); CI и Pages выполняют `npm audit`, собирают production build, запускают Vite preview и `npm run test:smoke` (Chromium/WebGL2).
 - GitHub Pages настроен workflow: `.github/workflows/pages.yml`.
 - Пакеты: `three@0.163.0`, TypeScript 5.4, Vite `^7.3.8`.
 - Node.js: `^20.19.0 || >=22.12.0`; CI на Node 20.20.2.
@@ -54,7 +54,7 @@
 - В коммите `770f637` камера ограничивается реальным прямоугольником игрового поля с учётом перспективного frustum; пределы пересчитываются при resize, возврат к герою сглажен.
 - В том же коммите исправлено обновление полосы здоровья: она остаётся в HUD и получает актуальное заполнение.
 - Коммит `69e9650` добавил отмену приказа движения при отсутствии прогресса в течение 0,75 секунды; это защита от зависшего приказа, не pathfinding.
-- Build #45 и Pages Deploy #38 на `ed66725` прошли; полный `npm audit` сообщил `found 0 vulnerabilities` для 22 пакетов. Browser smoke automation добавляется в следующем коммите; ручной плейтест всё ещё не выполнен.
+- Build #45 и Pages Deploy #38 на `ed66725` прошли; полный `npm audit` сообщил `found 0 vulnerabilities` для 22 пакетов. Коммит `daf184a` добавил Chromium smoke test. Первые Build #46 и Pages #39 выявили ошибку конфигурации: preview-сервер не запускался (`ERR_CONNECTION_REFUSED`). Коммиты `7cf9b90` и `b889fbe` добавили запуск Vite preview с ожиданием HTTP 200 перед тестом. Итог повторных запусков ещё ожидает проверки; ручной плейтест не выполнен.
 
 ### Что не реализовано
 - Полная 3-линейная карта.
