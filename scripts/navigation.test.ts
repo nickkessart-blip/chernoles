@@ -1,3 +1,4 @@
+import './moba-rules.test.ts';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { findPath } from '../src/game/navigation.ts';
