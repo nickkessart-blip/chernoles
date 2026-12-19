@@ -163,6 +163,7 @@ const playerGrip=new THREE.Mesh(new THREE.CylinderGeometry(.055,.065,.28,6),mat(
 const playerRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,32),new THREE.MeshBasicMaterial({color:0xc9d58b,side:THREE.DoubleSide,transparent:true,opacity:.76}));
 playerRing.rotation.x=-Math.PI/2;playerRing.position.y=.035;player.add(playerRing);
 player.position.set(radiantSpawn.x,0,radiantSpawn.z);scene.add(player);
+app.dataset.heroX=player.position.x.toFixed(2);app.dataset.heroZ=player.position.z.toFixed(2);
 
 const bot=new THREE.Group();bot.name='dire-bot-hero';
 const botFallback=new THREE.Group();botFallback.name='dire-procedural-fallback';bot.add(botFallback);
