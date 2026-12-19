@@ -30,7 +30,7 @@ function calculateCameraBounds(){
   let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
   for(const corner of frustumCorners){
     frustumRaycaster.setFromCamera(corner,viewCamera);
-    const hit=frustumRaycaster.ray.intersectPlane(groundPlane,new THREE.Vector3());
+    const hit=frustumRaycaster.ray.intersectPlane(cameraGroundPlane,new THREE.Vector3());
     if(!hit)return {minX:0,maxX:0,minZ:0,maxZ:0};
     minX=Math.min(minX,hit.x);maxX=Math.max(maxX,hit.x);minZ=Math.min(minZ,hit.z);maxZ=Math.max(maxZ,hit.z);
   }
