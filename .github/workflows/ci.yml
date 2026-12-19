@@ -24,6 +24,8 @@ jobs:
         run: npm install
       - name: Navigation unit tests
         run: npm run test:navigation
+      - name: MOBA gameplay rules unit tests
+        run: npm run test:rules
       - name: Map layout unit tests
         run: npm run test:map
       - name: Security audit (all vulnerabilities)

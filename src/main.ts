@@ -4,9 +4,7 @@ import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCo
 import { findPath, type NavigationPoint } from './game/navigation';
 import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
-import { createWaveComposition, isStructureVulnerable } from './game/moba-rules';
-
-type CreepRole='melee'|'ranged';
+import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
 interface CreepUnit {
   team:TeamId;laneId:LaneId;role:CreepRole;slot:number;progress:number;x:number;z:number;
   health:number;damage:number;range:number;cooldown:number;attackTimer:number;speed:number;
@@ -139,9 +137,10 @@ const hero=createCombatant({maxHealth:1000,health:1000,attackDamage:58,attackRan
 const enemyHero=createCombatant({maxHealth:900,health:900,attackDamage:42,attackRange:3.25,attackCooldown:1.2,moveSpeed:3.5,armor:5});
 let heroMana=300,maxMana=300,heroXp=0,heroLevel=1,gold=600,heroKills=0,deaths=0;
 let moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97;
+let attackOrderActive=false;
 let gameOver:TeamId|null=null;
 let waveNumber=0,waveTimer=2,gameTime=0;
-let statusMessage='Добро пожаловать. Первая волна выйдет на линии через две секунды.';
+let statusMessage='Добро пожаловать. Первая волна уже вышла на линии.';
 let statusTimer=7;
 const heroBaseCooldown=hero.stats.attackCooldown;
 
@@ -230,6 +229,7 @@ let route:NavigationPoint[]=[];let routeIndex=0;let isMoving=false;let stallTime
 const heroRadius=.62,botRadius=.68;
 const raycaster=new THREE.Raycaster(),pointer=new THREE.Vector2(),clickGroundPlane=new THREE.Plane(new THREE.Vector3(0,1,0),0);
 function issueMove(x:number,z:number){
+  attackOrderActive=false;
   const destination={x:THREE.MathUtils.clamp(x,MAP_BOUNDS.minX+2,MAP_BOUNDS.maxX-2),z:THREE.MathUtils.clamp(z,MAP_BOUNDS.minZ+2,MAP_BOUNDS.maxZ-2)};
   route=findPath({x:player.position.x,z:player.position.z},destination,MAP_BOUNDS,(px,pz)=>collides(px,pz,heroRadius+1.05),1.5);
   routeIndex=0;stallTimer=0;
@@ -270,7 +270,7 @@ function awardXp(amount:number){
   }
 }
 function finishMatch(winner:TeamId){
-  gameOver=winner;isMoving=false;gameOverPanel.hidden=false;
+  gameOver=winner;isMoving=false;attackOrderActive=false;gameOverPanel.hidden=false;
   const title=gameOverPanel.querySelector<HTMLElement>('#gameOverTitle');
   if(title)title.textContent=winner==='radiant'?'ПОБЕДА':'ПОРАЖЕНИЕ';
 }
@@ -284,28 +284,33 @@ function damageBuilding(building:StructureState,damage:number,award=true){
     if(building.kind==='ancient')finishMatch(enemyTeam(building.team));
   }
 }
-function deactivateCreep(unit:CreepUnit,killer:TeamId){
+function deactivateCreep(unit:CreepUnit,killer:TeamId,heroLastHit=false){
   if(!unit.active)return;
   unit.active=false;creepSlots[unit.team][unit.slot]=null;
-  if(killer==='radiant'){gold+=unit.bounty;awardXp(unit.experience);}
+  const rewards=calculateCreepRewards({playerTeam:'radiant',creepTeam:unit.team,killerTeam:killer,heroLastHit,
+    heroAlive:hero.alive,heroDistance:distanceXZ(player.position,unit),bounty:unit.bounty,experience:unit.experience});
+  gold+=rewards.gold;
+  if(rewards.experience>0)awardXp(rewards.experience);
 }
-function damageCreep(unit:CreepUnit,damage:number,killer:TeamId){
+function damageCreep(unit:CreepUnit,damage:number,killer:TeamId,heroLastHit=false){
   if(!unit.active)return;
   unit.health=Math.max(0,unit.health-damage);
-  if(unit.health===0)deactivateCreep(unit,killer);
+  if(unit.health===0)deactivateCreep(unit,killer,heroLastHit);
 }
 function spawnCreep(team:TeamId,laneId:LaneId,role:CreepRole,index:number,progress:number){
   const slot=creepSlots[team].findIndex(v=>v===null);if(slot<0)return;
   const stats=role==='melee'
     ?{health:260,damage:18,range:2.4,cooldown:1.15,bounty:38,experience:57,speed:2.3}
-    :{health:180,damage:24,range:8,cooldown:1.45,bounty:48,experience:69,speed:2.1};
+    :role==='ranged'
+      ?{health:180,damage:24,range:8,cooldown:1.45,bounty:48,experience:69,speed:2.1}
+      :{health:700,damage:34,range:7,cooldown:2.2,bounty:66,experience:88,speed:1.85};
   const lane=LANES.find(l=>l.id===laneId)!,pos=getPointOnPolyline(lane.points,progress);
   const unit:CreepUnit={team,laneId,role,slot,progress,x:pos.x,z:pos.z,health:stats.health,damage:stats.damage,range:stats.range,
     cooldown:stats.cooldown,attackTimer:.2+index*.16,speed:stats.speed,bounty:stats.bounty,experience:stats.experience,active:true};
   creepSlots[team][slot]=unit;creeps.push(unit);
 }
 function spawnWave(){
-  waveNumber++;const composition=createWaveComposition();
+  waveNumber++;const composition=createWaveComposition(waveNumber);
   for(const lane of LANES){
     for(const team of ['radiant','dire'] as const){
       composition.forEach((unit,index)=>{
@@ -314,7 +319,9 @@ function spawnWave(){
       });
     }
   }
-  waveLabel.textContent='ВОЛНА '+waveNumber;setStatus('Новая волна: три ближних и один дальний крип на каждой линии.',2.2);
+  waveLabel.textContent='ВОЛНА '+waveNumber;
+  const siegeMessage=composition.some(unit=>unit.role==='siege')?' Осадный крип присоединился к каждой линии.':'';
+  setStatus('Новая волна: три ближних и один дальний крип на каждой линии.'+siegeMessage,2.2);
 }
 function nextEnemyCreep(unit:CreepUnit):CreepUnit|undefined{
   let nearest:CreepUnit|undefined,best=unit.range;
@@ -336,20 +343,25 @@ function updateCreeps(dt:number){
     const targetBuilding=laneBuildingTarget(unit.team,unit.laneId);
     if(!targetBuilding){deactivateCreep(unit,unit.team);continue;}
     const d=distanceXZ(unit,targetBuilding.position);
-    if(d<=unit.range+1){
-      if(unit.attackTimer<=0){damageBuilding(targetBuilding,unit.damage,false);unit.attackTimer=unit.cooldown;}
+    const buildingRadius=targetBuilding.kind==='ancient'?5.2:targetBuilding.kind==='barracks'?3.2:targetBuilding.kind==='ancient-tower'?1.9:1.55;
+    const attackDistance=unit.range+buildingRadius+.6;
+    if(d<=attackDistance){
+      if(unit.attackTimer<=0){damageBuilding(targetBuilding,getCreepBuildingDamage(unit.role,unit.damage),false);unit.attackTimer=unit.cooldown;}
       continue;
     }
     if(typeof targetBuilding.progress==='number'){
-      const length=laneLengths.get(unit.laneId)??180;
-      unit.progress+= (unit.team==='radiant'?1:-1)*unit.speed*dt/length;
-      unit.progress=THREE.MathUtils.clamp(unit.progress,0,1);
-      const pos=getPointOnPolyline(LANES.find(l=>l.id===unit.laneId)!.points,unit.progress);
-      unit.x=pos.x;unit.z=pos.z;
-    }else{
-      const dx=targetBuilding.position.x-unit.x,dz=targetBuilding.position.z-unit.z,len=Math.hypot(dx,dz)||1;
-      unit.x+=dx/len*unit.speed*dt;unit.z+=dz/len*unit.speed*dt;
+      const direction=unit.team==='radiant'?1:-1;
+      if((targetBuilding.progress-unit.progress)*direction>.0001){
+        const length=laneLengths.get(unit.laneId)??180;
+        unit.progress=advanceLaneProgress(unit.progress,targetBuilding.progress,direction,unit.speed*dt/length);
+        const pos=getPointOnPolyline(LANES.find(l=>l.id===unit.laneId)!.points,unit.progress);
+        unit.x=pos.x;unit.z=pos.z;
+        continue;
+      }
     }
+    const dx=targetBuilding.position.x-unit.x,dz=targetBuilding.position.z-unit.z,len=Math.hypot(dx,dz)||1;
+    const step=Math.min(unit.speed*dt,Math.max(0,d-attackDistance));
+    unit.x+=dx/len*step;unit.z+=dz/len*step;
   }
   for(let i=creeps.length-1;i>=0;i--)if(!creeps[i].active)creeps.splice(i,1);
 }
@@ -359,7 +371,7 @@ function updateCreepMeshes(){
     for(let i=0;i<MAX_CREEPS;i++){
       const unit=creepSlots[team][i];
       if(unit?.active){
-        dummy.position.set(unit.x,.62,unit.z);const s=unit.role==='ranged'?.92:.78;
+        dummy.position.set(unit.x,.62,unit.z);const s=unit.role==='siege'?1.18:unit.role==='ranged'?.92:.78;
         dummy.scale.set(s,s,s);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
       }else mesh.setMatrixAt(i,zeroMatrix);
     }
@@ -381,7 +393,7 @@ function updateTowers(dt:number){
     if(targetHero.alive&&distanceXZ(building.position,targetPos)<=building.attackRange){
       dealPhysicalDamage(targetHero,building.attackDamage);building.attackTimer=building.attackCooldown;
       if(!targetHero.alive){
-        if(targetHero===hero){heroRespawn=10;deaths++;isMoving=false;player.visible=false;}
+        if(targetHero===hero){heroRespawn=10;deaths++;isMoving=false;attackOrderActive=false;player.visible=false;}
         else{botRespawn=18;bot.visible=false;}
       }
     }
@@ -403,7 +415,7 @@ function updateBot(dt:number){
       bot.rotation.y=Math.atan2(dx,dz);
     }else if(enemyHero.attackTimer<=0){
       beginAttack(enemyHero);dealPhysicalDamage(hero,enemyHero.stats.attackDamage);
-      if(!hero.alive){heroRespawn=10;deaths++;isMoving=false;player.visible=false;}
+      if(!hero.alive){heroRespawn=10;deaths++;isMoving=false;attackOrderActive=false;player.visible=false;}
     }
   }else{
     const length=laneLengths.get('middle')??190;
@@ -428,14 +440,14 @@ function targetInRange():{kind:'creep';unit:CreepUnit}|{kind:'hero'}|{kind:'buil
   return nearest;
 }
 function hitTarget(target:NonNullable<ReturnType<typeof targetInRange>>){
-  if(target.kind==='creep')damageCreep(target.unit,hero.stats.attackDamage,'radiant');
+  if(target.kind==='creep')damageCreep(target.unit,hero.stats.attackDamage,'radiant',true);
   else if(target.kind==='hero'){
     dealPhysicalDamage(enemyHero,hero.stats.attackDamage);
     if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);botRespawn=18;bot.visible=false;setStatus('Вражеский герой повержен. +300 золота.',4);}
   }else damageBuilding(target.building,hero.stats.attackDamage,true);
 }
 function heroAttack(){
-  if(!hero.alive||hero.attackTimer>0)return;
+  if(!attackOrderActive||!hero.alive||gameOver||hero.attackTimer>0)return;
   const target=targetInRange();if(!target)return;
   beginAttack(hero);hitTarget(target);
 }
@@ -451,7 +463,7 @@ function castAbility(key:'q'|'w'|'e'|'r'){
   if(key==='e'){moveSpeedBuff=5;attackSpeedBuff=5;setStatus('Быстрый шаг: скорость и атака усилены на 5 секунд.',2);return;}
   const radius=key==='q'?5.8:10,damage=key==='q'?115:290;
   let hits=0;
-  for(const creep of creeps)if(creep.active&&creep.team==='dire'&&distanceXZ(player.position,creep)<=radius){damageCreep(creep,damage,'radiant');hits++;}
+  for(const creep of creeps)if(creep.active&&creep.team==='dire'&&distanceXZ(player.position,creep)<=radius){damageCreep(creep,damage,'radiant',true);hits++;}
   if(enemyHero.alive&&distanceXZ(player.position,bot.position)<=radius){
     dealPhysicalDamage(enemyHero,damage);
     if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);botRespawn=18;bot.visible=false;}
@@ -461,15 +473,16 @@ function castAbility(key:'q'|'w'|'e'|'r'){
   setStatus((key==='q'?'Раскол':'Гнев межи')+': поражено целей '+hits+'.',2.4);
 }
 function attackNearest(){
-  if(hero.attackTimer>0||!hero.alive)return;
-  const target=targetInRange();if(target){beginAttack(hero);hitTarget(target);}
+  if(!hero.alive||gameOver)return;
+  attackOrderActive=true;
+  heroAttack();
 }
 window.addEventListener('keydown',event=>{
   if(event.repeat||gameOver)return;
   const key=event.key.toLowerCase();
   if(key==='q'||key==='w'||key==='e'||key==='r')castAbility(key);
   else if(key==='a')attackNearest();
-  else if(key==='s'){isMoving=false;route=[];setStatus('Приказ остановлен.',1.4);}
+  else if(key==='s'){isMoving=false;attackOrderActive=false;route=[];setStatus('Приказы остановлены.',1.4);}
   else if(event.code==='Space'){event.preventDefault();attackNearest();}
 });
 for(const button of abilityButtons)button.addEventListener('click',()=>castAbility(button.dataset.ability as 'q'|'w'|'e'|'r'));
@@ -541,7 +554,7 @@ function updateCreepInstances(){
     for(let i=0;i<MAX_CREEPS;i++){
       const c=creepSlots[team][i];
       if(c?.active){
-        dummy.position.set(c.x,.62,c.z);const s=c.role==='ranged'?.92:.78;
+        dummy.position.set(c.x,.62,c.z);const s=c.role==='siege'?1.18:c.role==='ranged'?.92:.78;
         dummy.scale.set(s,s,s);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
       }else mesh.setMatrixAt(i,zeroMatrix);
     }
@@ -577,7 +590,7 @@ function animate(){
       if(heroRespawn<=0){restoreHealth(hero);heroMana=maxMana;player.position.set(radiantSpawn.x,0,radiantSpawn.z);player.visible=true;setStatus('Герой возродился у фонтана.',3);}
     }
     updateCreepInstances();
-    waveLabel.textContent='СЛЕДУЮЩАЯ ВОЛНА '+Math.ceil(waveTimer)+' СЕК';
+    waveLabel.textContent='ВОЛНА '+waveNumber+' · СЛЕДУЮЩАЯ ВОЛНА '+(waveNumber+1)+' ЧЕРЕЗ '+Math.ceil(waveTimer)+' СЕК';
     updateHudTimer(dt);updateMinimap(dt);
   }
   if(cameraLocked){

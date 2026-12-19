@@ -17,7 +17,7 @@ npm run build
 npm run preview
 ```
 
-Сборка должна завершиться без ошибок TypeScript, Vite и asset validation. `npm run test:navigation` проверяет обход препятствий, diagonal corner cutting, отсутствие пути и snap к доступной точке. `npm run test:map` проверяет три lane spline, общие anchors баз, различие маршрутов и корректность геометрии дорожных лент.
+Сборка должна завершиться без ошибок TypeScript, Vite и asset validation. `npm run test:navigation` проверяет обход препятствий, diagonal corner cutting, отсутствие пути и snap к доступной точке. `npm run test:rules` проверяет порядок уязвимости строений, состав волн, siege creep, last-hit/XP radius, движение крипов по lane progress и урон по строениям. `npm run test:map` проверяет три lane spline, общие anchors баз, различие маршрутов и корректность геометрии дорожных лент.
 
 ## 3. P0 smoke test
 
