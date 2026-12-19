@@ -4,7 +4,7 @@ import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCo
 import { findPath, type NavigationPoint } from './game/navigation';
 import { LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, WATCH_SITES, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
-import { BASE_SHOP_RADIUS, INVENTORY_CAPACITY, SHOP_ITEMS, STARTING_GOLD, accruePassiveGold, getShopItem, purchaseShopItem, type ItemCategory, type ItemId } from './game/shop';
+import { INVENTORY_CAPACITY, SHOP_ITEMS, STARTING_GOLD, accruePassiveGold, canPurchaseAtDistance, getShopItem, purchaseShopItem, type ItemCategory, type ItemId } from './game/shop';
 import { createGameAudio } from './game/audio';
 import { attachKayKitHeroRig, type AnimatedHeroRig } from './game/character-assets';
 import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
@@ -777,7 +777,7 @@ function renderInventory(){
   app.dataset.inventoryCount=String(inventory.length);app.dataset.gold=String(gold);
 }
 function renderShop(){
-  const atBase=distanceXZ(player.position,radiantSpawn)<BASE_SHOP_RADIUS;
+  const atBase=canPurchaseAtDistance(distanceXZ(player.position,radiantSpawn));
   const visibleItems=SHOP_ITEMS.filter(item=>activeShopCategory==='all'||item.category===activeShopCategory);
   shopBalance.textContent=gold+' ЗОЛОТА';
   shopCapacity.textContent=inventory.length+'/'+INVENTORY_CAPACITY;
@@ -799,7 +799,7 @@ function setShopOpen(open:boolean){
 }
 function toggleShop(){setShopOpen(!shopOpen);}
 function buyItem(itemId:ItemId){
-  const atBase=distanceXZ(player.position,radiantSpawn)<BASE_SHOP_RADIUS;
+  const atBase=canPurchaseAtDistance(distanceXZ(player.position,radiantSpawn));
   const result=purchaseShopItem({gold,items:inventory},itemId,atBase);
   if(!result.ok){
     shopMessage.textContent=result.reason==='not-at-base'?'ПОКУПКА ДОСТУПНА У ФОНТАНА':result.reason==='insufficient-gold'?'НЕДОСТАТОЧНО ЗОЛОТА':'ИНВЕНТАРЬ ПОЛОН';
@@ -830,7 +830,7 @@ for(const button of document.querySelectorAll<HTMLButtonElement>('[data-shop-fil
     renderShop();
   });
 }
-document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());
+document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());
 
 function moveHero(dt:number){
   if(!isMoving||!hero.alive||gameOver)return;
@@ -1049,7 +1049,6 @@ function animate(){
   cameraFocus.x=THREE.MathUtils.clamp(cameraFocus.x,cameraBounds.minX,cameraBounds.maxX);
   cameraFocus.z=THREE.MathUtils.clamp(cameraFocus.z,cameraBounds.minZ,cameraBounds.maxZ);
   app.dataset.cameraFocusX=cameraFocus.x.toFixed(2);app.dataset.cameraFocusZ=cameraFocus.z.toFixed(2);
-  app.dataset.shopDistance=distanceXZ(player.position,radiantSpawn).toFixed(2);
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
   camera.position.lerp(desiredCameraPosition,1-Math.exp(-dt*7));camera.lookAt(cameraFocus);
   mapUpdateTimer+=dt;

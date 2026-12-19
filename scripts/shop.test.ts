@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import {STARTING_GOLD,INVENTORY_CAPACITY,SHOP_ITEMS,accruePassiveGold,purchaseShopItem} from '../src/game/shop';
+import {STARTING_GOLD,INVENTORY_CAPACITY,SHOP_ITEMS,accruePassiveGold,canPurchaseAtDistance,purchaseShopItem} from '../src/game/shop';
 test('match starts with enough gold for a meaningful first purchase',()=>{
  assert.equal(STARTING_GOLD,600);
  const result=purchaseShopItem({gold:STARTING_GOLD,items:[]},'blade',true);
@@ -31,4 +31,12 @@ test('passive gold carries fractional time without dropping income',()=>{
 test('catalog items have unique ids and positive prices',()=>{
  assert.equal(new Set(SHOP_ITEMS.map(x=>x.id)).size,SHOP_ITEMS.length);
  assert.ok(SHOP_ITEMS.every(x=>x.cost>0&&x.statLine.length>0&&x.iconSvg.startsWith('<svg')));
+});
+
+test('shop range has an exact fountain boundary',()=>{
+ assert.equal(canPurchaseAtDistance(0),true);
+ assert.equal(canPurchaseAtDistance(21.99),true);
+ assert.equal(canPurchaseAtDistance(22),false);
+ assert.equal(canPurchaseAtDistance(22.01),false);
+ assert.equal(canPurchaseAtDistance(Number.NaN),false);
 });

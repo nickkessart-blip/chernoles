@@ -17,6 +17,7 @@ export const SHOP_ITEMS:readonly ShopItem[]=[
 export interface InventoryState{gold:number;items:readonly ItemId[];}
 export type PurchaseFailure='not-at-base'|'insufficient-gold'|'inventory-full';
 export type PurchaseResult={ok:true;state:InventoryState;item:ShopItem}|{ok:false;reason:PurchaseFailure};
+export function canPurchaseAtDistance(distance:number):boolean{return Number.isFinite(distance)&&distance<BASE_SHOP_RADIUS;}
 export function getShopItem(id:ItemId):ShopItem{const item=SHOP_ITEMS.find(entry=>entry.id===id);if(!item)throw new Error('Unknown shop item: '+id);return item;}
 export function purchaseShopItem(state:InventoryState,id:ItemId,atBase:boolean):PurchaseResult{
  const item=getShopItem(id);
