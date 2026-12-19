@@ -651,19 +651,6 @@ function updateCreeps(dt:number){
   }
   for(let i=creeps.length-1;i>=0;i--)if(!creeps[i].active)creeps.splice(i,1);
 }
-function updateCreepMeshes(){
-  for(const team of ['radiant','dire'] as const){
-    const mesh=creepMeshes[team];
-    for(let i=0;i<MAX_CREEPS;i++){
-      const unit=creepSlots[team][i];
-      if(unit?.active){
-        dummy.position.set(unit.x,.62,unit.z);const s=unit.role==='siege'?1.18:unit.role==='ranged'?.92:.78;
-        dummy.scale.set(s,s,s);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
-      }else mesh.setMatrixAt(i,zeroMatrix);
-    }
-    mesh.instanceMatrix.needsUpdate=true;
-  }
-}
 function updateTowers(dt:number){
   for(const building of buildings){
     if(!building.alive||building.attackRange<=0)continue;
