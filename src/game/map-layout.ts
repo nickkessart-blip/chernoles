@@ -1,59 +1,42 @@
-export interface MapPoint {
-  x: number;
-  z: number;
-}
-
+export interface MapPoint { x: number; z: number; }
 export type LaneId = 'north' | 'middle' | 'south';
-
-export interface LaneDefinition {
-  id: LaneId;
-  name: string;
-  width: number;
-  points: readonly MapPoint[];
-  color: number;
-}
-
-export const MAP_BOUNDS = { minX: -16, maxX: 16, minZ: -25, maxZ: 25 } as const;
-
-export const MAP_BASES = {
-  southwest: { id: 'oBereG', name: 'Оберег', position: { x: -13, z: 20 } },
-  northeast: { id: 'mogilnik', name: 'Могильник', position: { x: 13, z: -20 } }
-} as const;
+export interface LaneDefinition { id: LaneId; name: string; width: number; points: readonly MapPoint[]; color: number; }
 
 /**
- * Three authored lane splines share the two base anchors but take distinct
- * routes through the current prototype playfield. Coordinates are gameplay
- * data; render meshes are generated separately from these center lines.
+ * The first prototype occupied only 32 x 50 world units. The MOBA blockout
+ * now reserves a 160 x 160 field so lane travel, forests and objectives
+ * have room to grow without changing the camera orientation.
  */
+export const MAP_SCALE = 3.5;
+const worldPoint = (x: number, z: number): MapPoint => ({ x: x * MAP_SCALE, z: z * MAP_SCALE });
+
+export const MAP_BOUNDS = { minX: -80, maxX: 80, minZ: -80, maxZ: 80 } as const;
+export const MAP_BASES = {
+  southwest: { id: 'oBereG', name: 'Оберег', position: worldPoint(-13, 20) },
+  northeast: { id: 'mogilnik', name: 'Могильник', position: worldPoint(13, -20) }
+} as const;
+
+/** Lane gameplay splines; render ribbons are generated from these center lines. */
 export const LANES: readonly LaneDefinition[] = [
   {
-    id: 'north',
-    name: 'Корневая межа',
-    width: 2.8,
-    color: 0x5d5948,
+    id: 'north', name: 'Корневая межа', width: 9.8, color: 0x5d5948,
     points: [
-      { x: -13, z: 20 }, { x: -14, z: 13 }, { x: -13, z: 5 },
-      { x: -10, z: -3 }, { x: -5, z: -10 }, { x: 3, z: -16 }, { x: 13, z: -20 }
+      worldPoint(-13, 20), worldPoint(-14, 13), worldPoint(-13, 5),
+      worldPoint(-10, -3), worldPoint(-5, -10), worldPoint(3, -16), worldPoint(13, -20)
     ]
   },
   {
-    id: 'middle',
-    name: 'Старая дорога',
-    width: 3.2,
-    color: 0x756348,
+    id: 'middle', name: 'Старая дорога', width: 11.2, color: 0x756348,
     points: [
-      { x: -13, z: 20 }, { x: -8, z: 13 }, { x: -4, z: 6 },
-      { x: 0, z: 0 }, { x: 4, z: -7 }, { x: 9, z: -14 }, { x: 13, z: -20 }
+      worldPoint(-13, 20), worldPoint(-8, 13), worldPoint(-4, 6),
+      worldPoint(0, 0), worldPoint(4, -7), worldPoint(9, -14), worldPoint(13, -20)
     ]
   },
   {
-    id: 'south',
-    name: 'Топкий путь',
-    width: 2.8,
-    color: 0x62624e,
+    id: 'south', name: 'Топкий путь', width: 9.8, color: 0x62624e,
     points: [
-      { x: -13, z: 20 }, { x: -5, z: 17 }, { x: 3, z: 14 },
-      { x: 10, z: 9 }, { x: 14, z: 2 }, { x: 14, z: -8 }, { x: 13, z: -20 }
+      worldPoint(-13, 20), worldPoint(-5, 17), worldPoint(3, 14),
+      worldPoint(10, 9), worldPoint(14, 2), worldPoint(14, -8), worldPoint(13, -20)
     ]
   }
 ];
@@ -65,10 +48,8 @@ export function buildLaneRibbon(points: readonly MapPoint[], width: number, y = 
 } {
   if (points.length < 2) throw new Error('A lane ribbon needs at least two points');
   if (!(width > 0)) throw new Error('A lane ribbon width must be positive');
-
   const positions = new Float32Array(points.length * 2 * 3);
   const indices = new Uint16Array((points.length - 1) * 6);
-
   for (let i = 0; i < points.length; i++) {
     const previous = points[Math.max(0, i - 1)];
     const next = points[Math.min(points.length - 1, i + 1)];
@@ -84,7 +65,6 @@ export function buildLaneRibbon(points: readonly MapPoint[], width: number, y = 
     positions[left + 3] = points[i].x - offsetX;
     positions[left + 4] = y;
     positions[left + 5] = points[i].z - offsetZ;
-
     if (i < points.length - 1) {
       const vertex = i * 2;
       const index = i * 6;
@@ -96,6 +76,5 @@ export function buildLaneRibbon(points: readonly MapPoint[], width: number, y = 
       indices[index + 5] = vertex + 2;
     }
   }
-
   return { positions, indices };
 }

@@ -1,6 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildLaneRibbon, LANES, MAP_BASES, MAP_BOUNDS } from '../src/game/map-layout.ts';
+import { buildLaneRibbon, LANES, MAP_BASES, MAP_BOUNDS, MAP_SCALE } from '../src/game/map-layout.ts';
+
+test('the playable field is a 160 by 160 world-unit arena', () => {
+  assert.equal(MAP_SCALE, 3.5);
+  assert.equal(MAP_BOUNDS.maxX - MAP_BOUNDS.minX, 160);
+  assert.equal(MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ, 160);
+});
 
 test('three authored lanes connect the same opposing base anchors', () => {
   assert.equal(LANES.length, 3);

@@ -24,6 +24,24 @@ try {
   assert.equal(await cameraButton.getAttribute('aria-pressed'), 'true', 'C locks camera');
   await cameraButton.click();
   assert.equal(await cameraButton.getAttribute('aria-pressed'), 'false', 'HUD button toggles camera');
+  const pointerLock = await page.evaluate(() => {
+    const canvas = document.querySelector('canvas');
+    return {
+      supported: typeof canvas?.requestPointerLock === 'function',
+      active: document.pointerLockElement === canvas,
+      customCursorVisible: !document.querySelector('.game-cursor')?.hasAttribute('hidden')
+    };
+  });
+  assert.ok(pointerLock.supported, 'Chromium should expose Pointer Lock for the game canvas');
+  if (pointerLock.active) {
+    assert.equal(pointerLock.customCursorVisible, true, 'virtual cursor should be visible while locked');
+    await page.mouse.move(1100, 700);
+  }
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(80);
+  assert.equal(await page.evaluate(() => document.pointerLockElement === null), true, 'Escape releases pointer lock');
+  await page.keyboard.press('c');
+  assert.equal(await cameraButton.getAttribute('aria-pressed'), 'true', 'C returns to hero after mouse release');
   await page.evaluate(() => {
     window.__contextMenuPrevented = false;
     document.querySelector('canvas')?.addEventListener('contextmenu', (event) => { window.__contextMenuPrevented = event.defaultPrevented; }, { once: true });
@@ -36,5 +54,5 @@ try {
   await page.waitForFunction(() => { const canvas = document.querySelector('canvas'); return canvas?.width === 1024 && canvas?.height === 768; });
   await page.waitForTimeout(500);
   assert.deepEqual(pageErrors, [], 'no uncaught browser errors');
-  console.log('Browser smoke test passed: page, WebGL2, camera controls, right-click, resize, no page errors.');
+  console.log('Browser smoke test passed: page, WebGL2, camera controls, pointer lock, right-click, resize, no page errors.');
 } finally { await browser.close(); }

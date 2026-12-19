@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
 import { findPath, type NavigationPoint } from './game/navigation';
-import { buildLaneRibbon, LANES } from './game/map-layout';
+import { buildLaneRibbon, LANES, MAP_BASES, MAP_BOUNDS, MAP_SCALE } from './game/map-layout';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
@@ -10,12 +10,14 @@ const backgroundColor = new THREE.Color(0x536451);
 const dayColor = new THREE.Color(0x536451);
 const nightColor = new THREE.Color(0x101715);
 scene.background = backgroundColor;
-scene.fog = new THREE.FogExp2(dayColor.clone(), 0.018);
+scene.fog = new THREE.FogExp2(dayColor.clone(), 0.007);
 
-// Hero movement and free-camera limits share the same playable rectangle.
-const PLAYFIELD_BOUNDS = { minX: -16, maxX: 16, minZ: -25, maxZ: 25 };
+// Hero movement, pathfinding and camera limits share the expanded 160 x 160 field.
+const PLAYFIELD_BOUNDS = MAP_BOUNDS;
+const heroSpawn = new THREE.Vector3(MAP_BASES.southwest.position.x + 5.5, 0, MAP_BASES.southwest.position.z - 5.5);
+const enemySpawn = new THREE.Vector3(10 * MAP_SCALE, 0, -9 * MAP_SCALE);
 
-const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
+const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 320);
 const cameraOffset = new THREE.Vector3(0, 29, 24);
 const cameraFocus = new THREE.Vector3(0, 0, 0);
 const desiredCameraPosition = new THREE.Vector3();
@@ -91,13 +93,81 @@ renderer.shadowMap.enabled = false;
 renderer.outputColorSpace = THREE.SRGBColorSpace;
 app.prepend(renderer.domElement);
 renderer.domElement.addEventListener('contextmenu', (event) => event.preventDefault());
-renderer.domElement.addEventListener('pointermove', (event) => {
+// Free-camera input uses Pointer Lock plus a bounded virtual cursor.
+const edgePanPointer = { x: window.innerWidth / 2, y: window.innerHeight / 2, inside: false, locked: false };
+const gameCursor = document.createElement('div');
+gameCursor.className = 'game-cursor';
+gameCursor.setAttribute('aria-hidden', 'true');
+gameCursor.hidden = true;
+app.append(gameCursor);
+
+function updateGameCursor() {
   const rect = renderer.domElement.getBoundingClientRect();
-  edgePanPointer.x = event.clientX - rect.left;
-  edgePanPointer.y = event.clientY - rect.top;
-  edgePanPointer.inside = true;
+  gameCursor.style.left = `${rect.left + edgePanPointer.x}px`;
+  gameCursor.style.top = `${rect.top + edgePanPointer.y}px`;
+}
+
+function requestGamePointerLock() {
+  if (document.pointerLockElement === renderer.domElement) return;
+  try {
+    const request = renderer.domElement.requestPointerLock();
+    if (request && typeof request.catch === 'function') {
+      void request.catch(() => {
+        edgePanPointer.locked = false;
+        gameCursor.hidden = true;
+        renderer.domElement.classList.remove('pointer-locked');
+      });
+    }
+  } catch {
+    // Browsers that deny pointer lock retain ordinary in-viewport edge-pan.
+    edgePanPointer.locked = false;
+    gameCursor.hidden = true;
+  }
+}
+
+document.addEventListener('pointermove', (event) => {
+  if (document.pointerLockElement === renderer.domElement) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  edgePanPointer.x = THREE.MathUtils.clamp(event.clientX - rect.left, 0, rect.width);
+  edgePanPointer.y = THREE.MathUtils.clamp(event.clientY - rect.top, 0, rect.height);
+  edgePanPointer.inside =
+    event.clientX >= rect.left && event.clientX <= rect.right &&
+    event.clientY >= rect.top && event.clientY <= rect.bottom;
+  updateGameCursor();
 });
-renderer.domElement.addEventListener('pointerleave', () => {
+
+document.addEventListener('mousemove', (event) => {
+  if (document.pointerLockElement !== renderer.domElement) return;
+  const rect = renderer.domElement.getBoundingClientRect();
+  edgePanPointer.x = THREE.MathUtils.clamp(edgePanPointer.x + event.movementX, 0, rect.width);
+  edgePanPointer.y = THREE.MathUtils.clamp(edgePanPointer.y + event.movementY, 0, rect.height);
+  edgePanPointer.inside = true;
+  updateGameCursor();
+});
+
+document.addEventListener('pointerlockchange', () => {
+  edgePanPointer.locked = document.pointerLockElement === renderer.domElement;
+  edgePanPointer.inside = edgePanPointer.locked || edgePanPointer.inside;
+  gameCursor.hidden = !edgePanPointer.locked;
+  renderer.domElement.classList.toggle('pointer-locked', edgePanPointer.locked);
+  updateGameCursor();
+  if (hint) {
+    hint.textContent = edgePanPointer.locked
+      ? 'Свободный обзор · веди виртуальный курсор к краю · Esc — освободить мышь'
+      : 'ПКМ — перемещение · ПРОБЕЛ — удар · C / кнопка — режим камеры · края экрана — обзор карты';
+  }
+});
+
+document.addEventListener('pointerlockerror', () => {
+  edgePanPointer.locked = false;
+  gameCursor.hidden = true;
+  renderer.domElement.classList.remove('pointer-locked');
+});
+
+window.addEventListener('mouseleave', () => {
+  if (!edgePanPointer.locked) edgePanPointer.inside = false;
+});
+window.addEventListener('blur', () => {
   edgePanPointer.inside = false;
 });
 
@@ -108,7 +178,7 @@ sun.position.set(-10, 22, 8);
 scene.add(sun);
 
 const ground = new THREE.Mesh(
-  new THREE.PlaneGeometry(90, 90),
+  new THREE.PlaneGeometry(176, 176),
   new THREE.MeshStandardMaterial({ color: 0x53604a, roughness: 1 })
 );
 ground.rotation.x = -Math.PI / 2;
@@ -230,32 +300,68 @@ function addStonePatch(x: number, z: number, scale = 1) {
   scene.add(stones);
 }
 
+function addBase(position: { x: number; z: number }, accent: number) {
+  const base = new THREE.Group();
+  const courtyard = new THREE.Mesh(new THREE.CircleGeometry(10, 36), mat(0x41483b));
+  courtyard.rotation.x = -Math.PI / 2;
+  courtyard.position.y = -0.025;
+  base.add(courtyard);
+  const platform = new THREE.Mesh(new THREE.CylinderGeometry(5.2, 6.1, 0.9, 8), mat(0x514838));
+  platform.position.y = 0.45;
+  base.add(platform);
+  const keep = new THREE.Mesh(new THREE.BoxGeometry(4.6, 2.8, 4.6), mat(0x484338));
+  keep.position.y = 2;
+  base.add(keep);
+  const spire = new THREE.Mesh(new THREE.ConeGeometry(2.35, 4.4, 6), mat(accent));
+  spire.position.y = 5.35;
+  base.add(spire);
+  for (let i = 0; i < 6; i++) {
+    const angle = (i / 6) * Math.PI * 2;
+    const pillar = new THREE.Mesh(new THREE.CylinderGeometry(0.65, 0.9, 3.2, 6), mat(0x625746));
+    pillar.position.set(Math.cos(angle) * 7.1, 1.6, Math.sin(angle) * 7.1);
+    base.add(pillar);
+  }
+  const beacon = new THREE.Mesh(new THREE.SphereGeometry(0.55, 8, 6), new THREE.MeshBasicMaterial({ color: accent }));
+  beacon.position.y = 7.85;
+  base.add(beacon);
+  base.position.set(position.x, 0, position.z);
+  scene.add(base);
+}
+
+addBase(MAP_BASES.southwest.position, 0x87916a);
+addBase(MAP_BASES.northeast.position, 0x9a6254);
+
 for (let i = 0; i < 18; i++) {
   const z = -22 + i * 2.6;
-  addTree(-9 - (i % 3) * 1.5, z, i % 5 === 0, 0.85 + (i % 4) * 0.12);
-  addTree(9 + (i % 4) * 1.2, z + 0.7, i % 6 === 0, 0.9 + (i % 3) * 0.16);
+  addTree((-9 - (i % 3) * 1.5) * MAP_SCALE, z * MAP_SCALE, i % 5 === 0, 0.85 + (i % 4) * 0.12);
+  addTree((9 + (i % 4) * 1.2) * MAP_SCALE, (z + 0.7) * MAP_SCALE, i % 6 === 0, 0.9 + (i % 3) * 0.16);
 }
 for (let i = 0; i < 16; i++) {
-  addStonePatch(-6 + (i % 4) * 3.8, -15 + Math.floor(i / 4) * 9, 0.55 + (i % 3) * 0.18);
+  addStonePatch((-6 + (i % 4) * 3.8) * MAP_SCALE, (-15 + Math.floor(i / 4) * 9) * MAP_SCALE, 0.75 + (i % 3) * 0.2);
 }
 
 // Forest-creep camp: a distinct wet clearing beyond the main lane.
 const camp = new THREE.Mesh(
-  new THREE.CircleGeometry(7.2, 28),
+  new THREE.CircleGeometry(15, 36),
   new THREE.MeshStandardMaterial({ color: 0x344c3b, roughness: 1, transparent: true, opacity: 0.88 })
 );
 camp.rotation.x = -Math.PI / 2;
-camp.position.set(10, -0.015, -9);
+camp.position.set(enemySpawn.x, -0.015, enemySpawn.z);
 scene.add(camp);
 const bogWaterMat = new THREE.MeshStandardMaterial({ color: 0x263f3b, roughness: 0.28, metalness: 0.12 });
 for (const [x, z, sx, sz] of [[7.5, -12, 1.8, 1.1], [12.5, -6.5, 1.5, 0.8], [13.1, -12, 1.1, 0.7]] as number[][]) {
   const pool = new THREE.Mesh(new THREE.CircleGeometry(1, 16), bogWaterMat);
   pool.rotation.x = -Math.PI / 2;
-  pool.scale.set(sx, sz, 1);
-  pool.position.set(x, 0.015, z);
+  pool.scale.set(sx * 1.55, sz * 1.55, 1);
+  pool.position.set(x * MAP_SCALE, 0.015, z * MAP_SCALE);
   scene.add(pool);
 }
-for (let i = 0; i < 8; i++) addTree(10 + Math.cos(i * Math.PI / 4) * 7.7, -9 + Math.sin(i * Math.PI / 4) * 7.7, i % 3 === 0, 0.72);
+for (let i = 0; i < 8; i++) addTree(
+  enemySpawn.x + Math.cos(i * Math.PI / 4) * 19,
+  enemySpawn.z + Math.sin(i * Math.PI / 4) * 19,
+  i % 3 === 0,
+  0.82
+);
 
 // Ruined shrine and warm local light.
 const shrine = new THREE.Group();
@@ -268,10 +374,11 @@ shrine.add(idol);
 const candle = new THREE.Mesh(new THREE.SphereGeometry(0.13, 6, 5), new THREE.MeshBasicMaterial({ color: 0xffc06a }));
 candle.position.set(0.75, 0.9, 0.1);
 shrine.add(candle);
-shrine.position.set(5.2, 0, -5);
+shrine.position.set(5.2 * MAP_SCALE, 0, -5 * MAP_SCALE);
+shrine.scale.setScalar(1.45);
 scene.add(shrine);
-const shrineLight = new THREE.PointLight(0xffa653, 2.1, 10, 2);
-shrineLight.position.set(5.9, 2.2, -5);
+const shrineLight = new THREE.PointLight(0xffa653, 2.1, 18, 2);
+shrineLight.position.set(5.9 * MAP_SCALE, 3.2, -5 * MAP_SCALE);
 scene.add(shrineLight);
 
 // Player placeholder.
@@ -291,7 +398,7 @@ const selection = new THREE.Mesh(new THREE.RingGeometry(0.68, 0.82, 24), new THR
 selection.rotation.x = -Math.PI / 2;
 selection.position.y = 0.025;
 player.add(selection);
-player.position.set(-2.2, 0, 5);
+player.position.copy(heroSpawn);
 scene.add(player);
 cameraFocus.copy(player.position);
 camera.position.set(player.position.x + cameraOffset.x, cameraOffset.y, player.position.z + cameraOffset.z);
@@ -303,13 +410,23 @@ function updateCameraButton() {
   cameraButton.textContent = cameraLocked ? 'КАМЕРА: НА ГЕРОЕ' : 'КАМЕРА: СВОБОДНАЯ';
   cameraButton.setAttribute('aria-pressed', String(cameraLocked));
   cameraButton.title = cameraLocked
-    ? 'Камера следует за героем. Нажми, чтобы включить обзор карты.'
-    : 'Веди курсор к краям игрового поля, чтобы перемещать камеру. Нажми, чтобы вернуться к герою.';
+    ? 'Камера следует за героем. Нажми, чтобы включить обзор карты и захватить курсор.'
+    : 'Свободный обзор. Курсор у границы прокручивает карту; Esc освобождает мышь, C возвращает камеру к герою.';
 }
 function toggleCameraMode() {
   // The locked follow loop eases the focus back to the hero without snapping the view.
   cameraLocked = !cameraLocked;
   updateCameraButton();
+  if (cameraLocked) {
+    if (document.pointerLockElement === renderer.domElement) document.exitPointerLock();
+  } else {
+    const rect = renderer.domElement.getBoundingClientRect();
+    edgePanPointer.x = rect.width / 2;
+    edgePanPointer.y = rect.height / 2;
+    edgePanPointer.inside = true;
+    updateGameCursor();
+    requestGamePointerLock();
+  }
 }
 cameraButton?.addEventListener('click', toggleCameraMode);
 window.addEventListener('keydown', (event) => {
@@ -332,7 +449,7 @@ enemy.add(enemyGlow);
 const enemyLight = new THREE.PointLight(0x9b6244, 1.2, 5, 2);
 enemyLight.position.set(0, 1.6, 0);
 enemy.add(enemyLight);
-enemy.position.set(10, 0, -9);
+enemy.position.copy(enemySpawn);
 scene.add(enemy);
 
 const heroCombat = createCombatant({
@@ -350,7 +467,6 @@ let enemyRespawnTimer = 0;
 let heroRespawnTimer = 0;
 let attackFlashTimer = 0;
 let enemyHitTimer = 0;
-const heroSpawn = new THREE.Vector3(-2.2, 0, 5);
 
 const heroRange = new THREE.Mesh(
   new THREE.RingGeometry(heroCombat.stats.attackRange - 0.045, heroCombat.stats.attackRange, 48),
@@ -460,18 +576,24 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
   if (event.button !== 2) return;
   event.preventDefault();
   const rect = renderer.domElement.getBoundingClientRect();
-  pointer.x = ((event.clientX - rect.left) / rect.width) * 2 - 1;
-  pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
+  const cursorX = edgePanPointer.locked ? edgePanPointer.x : event.clientX - rect.left;
+  const cursorY = edgePanPointer.locked ? edgePanPointer.y : event.clientY - rect.top;
+  pointer.x = (cursorX / rect.width) * 2 - 1;
+  pointer.y = -(cursorY / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
   const hit = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(groundPlane, hit) && heroCombat.alive) {
-    const destination = { x: THREE.MathUtils.clamp(hit.x, -15, 15), z: THREE.MathUtils.clamp(hit.z, -22, 22) };
+    const destination = {
+      x: THREE.MathUtils.clamp(hit.x, PLAYFIELD_BOUNDS.minX + 1.5, PLAYFIELD_BOUNDS.maxX - 1.5),
+      z: THREE.MathUtils.clamp(hit.z, PLAYFIELD_BOUNDS.minZ + 1.5, PLAYFIELD_BOUNDS.maxZ - 1.5)
+    };
     route = findPath(
       { x: player.position.x, z: player.position.z },
       destination,
       PLAYFIELD_BOUNDS,
       // Inflate obstacles by half a cell diagonal so segments between grid centers stay clear.
-      (x, z) => collides(x, z, heroRadius + Math.SQRT1_2 * 0.25)
+      (x, z) => collides(x, z, heroRadius + Math.SQRT1_2 * 0.375),
+      0.75
     );
     routeIndex = 0;
     if (route.length) {
@@ -539,7 +661,7 @@ function animate() {
     if (enemyRespawnTimer <= 0) {
       restoreHealth(enemyCombat);
       enemy.visible = true;
-      enemy.position.set(10, 0, -9);
+      enemy.position.copy(enemySpawn);
       updateCombatHud();
     }
   } else if (heroCombat.alive) {
@@ -616,7 +738,7 @@ function animate() {
     cameraFocus.lerp(followPoint, 1 - Math.exp(-dt * 7));
   } else if (edgePanPointer.inside) {
     const rect = renderer.domElement.getBoundingClientRect();
-    const edgeMargin = 20;
+    const edgeMargin = 34;
     let panX = 0;
     let panZ = 0;
     if (edgePanPointer.x < edgeMargin) panX -= 1;
@@ -625,7 +747,7 @@ function animate() {
     if (edgePanPointer.y > rect.height - edgeMargin) panZ += 1;
     const panLength = Math.hypot(panX, panZ);
     if (panLength > 0) {
-      const edgePanSpeed = 13;
+      const edgePanSpeed = 24;
       cameraFocus.x += (panX / panLength) * edgePanSpeed * dt;
       cameraFocus.z += (panZ / panLength) * edgePanSpeed * dt;
     }
@@ -645,4 +767,8 @@ window.addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   cameraFocusBounds = calculateCameraFocusBounds();
   renderer.setSize(window.innerWidth, window.innerHeight);
+  const rect = renderer.domElement.getBoundingClientRect();
+  edgePanPointer.x = THREE.MathUtils.clamp(edgePanPointer.x, 0, rect.width);
+  edgePanPointer.y = THREE.MathUtils.clamp(edgePanPointer.y, 0, rect.height);
+  updateGameCursor();
 });
