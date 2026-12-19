@@ -28,6 +28,8 @@ jobs:
         run: npm install
       - name: Navigation unit tests
         run: npm run test:navigation
+      - name: Map layout unit tests
+        run: npm run test:map
       - name: Security audit (all vulnerabilities)
         run: npm audit
       - name: Build game
