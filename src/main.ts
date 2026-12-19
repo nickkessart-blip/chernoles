@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
+import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, tickCombatant } from './game/combat';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
@@ -124,6 +125,60 @@ player.add(selection);
 player.position.set(-2.2, 0, 5);
 scene.add(player);
 
+// First hostile target: a low-poly forest revenant placeholder.
+const enemy = new THREE.Group();
+const enemyBody = new THREE.Mesh(new THREE.CapsuleGeometry(0.55, 0.8, 3, 6), mat(0x26302b));
+enemyBody.position.y = 0.9;
+enemy.add(enemyBody);
+const enemyHead = new THREE.Mesh(new THREE.SphereGeometry(0.36, 7, 6), mat(0x111815));
+enemyHead.position.set(0, 1.65, 0.05);
+enemy.add(enemyHead);
+const enemyGlow = new THREE.Mesh(new THREE.SphereGeometry(0.075, 6, 5), new THREE.MeshBasicMaterial({ color: 0x9d4b37 }));
+enemyGlow.position.set(0.17, 1.7, 0.31);
+enemy.add(enemyGlow);
+const enemyRing = new THREE.Mesh(new THREE.RingGeometry(0.7, 0.84, 24), new THREE.MeshBasicMaterial({ color: 0x713b32, side: THREE.DoubleSide }));
+enemyRing.rotation.x = -Math.PI / 2;
+enemyRing.position.y = 0.025;
+enemy.add(enemyRing);
+enemy.position.set(2.2, 0, -2.2);
+scene.add(enemy);
+
+const heroCombat = createCombatant({
+  maxHealth: 100, health: 100, attackDamage: 24,
+  attackRange: 2.35, attackCooldown: 0.85, moveSpeed: 4.2, armor: 8
+});
+const enemyCombat = createCombatant({
+  maxHealth: 140, health: 140, attackDamage: 9,
+  attackRange: 1.75, attackCooldown: 1.25, moveSpeed: 1.15, armor: 4
+});
+const healthLabel = document.querySelector('.stats span');
+const hint = document.querySelector('.hint');
+let enemyRespawnTimer = 0;
+let heroAttackFlash = 0;
+function updateCombatHud() {
+  if (healthLabel) healthLabel.textContent = `Здоровье ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth}`;
+  if (hint) hint.textContent = enemyCombat.alive
+    ? 'Щёлкни по земле для движения · ПРОБЕЛ — удар рядом с противником'
+    : 'Противник повержен · возродится через несколько секунд';
+}
+updateCombatHud();
+
+window.addEventListener('keydown', (event) => {
+  if (event.code !== 'Space' || event.repeat) return;
+  event.preventDefault();
+  const distance = player.position.distanceTo(enemy.position);
+  if (!canAttack(heroCombat, enemyCombat, distance)) return;
+  beginAttack(heroCombat);
+  dealPhysicalDamage(enemyCombat, heroCombat.stats.attackDamage);
+  enemy.scale.setScalar(0.96);
+  if (!enemyCombat.alive) {
+    enemy.visible = false;
+    enemyRespawnTimer = 5;
+  }
+  updateCombatHud();
+});
+
+
 const destinationMarker = new THREE.Mesh(
   new THREE.RingGeometry(0.35, 0.48, 24),
   new THREE.MeshBasicMaterial({ color: 0xb9a16d, side: THREE.DoubleSide, transparent: true, opacity: 0.8 })
@@ -158,6 +213,32 @@ const clock = new THREE.Clock();
 function animate() {
   requestAnimationFrame(animate);
   const dt = Math.min(clock.getDelta(), 0.05);
+  tickCombatant(heroCombat, dt);
+  tickCombatant(enemyCombat, dt);
+  if (heroAttackFlash > 0) heroAttackFlash -= dt;
+  if (!enemyCombat.alive) {
+    enemyRespawnTimer -= dt;
+    if (enemyRespawnTimer <= 0) {
+      enemyCombat.stats.health = enemyCombat.stats.maxHealth;
+      enemyCombat.alive = true;
+      enemy.visible = true;
+      enemy.position.set(2.2, 0, -2.2);
+      updateCombatHud();
+    }
+  } else {
+    const toHero = new THREE.Vector3().subVectors(player.position, enemy.position);
+    toHero.y = 0;
+    const enemyDistance = toHero.length();
+    if (enemyDistance > enemyCombat.stats.attackRange * 0.9) {
+      toHero.normalize();
+      enemy.position.addScaledVector(toHero, enemyCombat.stats.moveSpeed * dt);
+      enemy.rotation.y = Math.atan2(toHero.x, toHero.z);
+    } else if (canAttack(enemyCombat, heroCombat, enemyDistance)) {
+      beginAttack(enemyCombat);
+      dealPhysicalDamage(heroCombat, enemyCombat.stats.attackDamage);
+      updateCombatHud();
+    }
+  }
   if (moving) {
     moveDirection.subVectors(target, player.position);
     moveDirection.y = 0;
@@ -167,7 +248,7 @@ function animate() {
       destinationMarker.visible = false;
     } else {
       moveDirection.normalize();
-      player.position.addScaledVector(moveDirection, Math.min(4.2 * dt, distance));
+      player.position.addScaledVector(moveDirection, Math.min(heroCombat.stats.moveSpeed * dt, distance));
       player.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
     }
   }
