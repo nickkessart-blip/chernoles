@@ -145,7 +145,7 @@ function createWindCloneMaterial(source:THREE.Material,time:{value:number}):THRE
 }
 function addKayKitForest(scene:THREE.Scene,trees:Array<MapPoint&{r:number;scale:number}>,windTime:{value:number},fallback:THREE.Group):void{
   if(!trees.length)return;
-  const assetUrl=`${import.meta.env.BASE_URL}assets/kaykit-forest.glb`;
+  const assetUrl=new URL('assets/kaykit-forest.glb',document.baseURI).toString();
   const loader=new GLTFLoader();
   void loader.loadAsync(assetUrl).then(gltf=>{
     const names=['Tree_1_A_Color1','Tree_1_C_Color1','Tree_3_A_Color1','Tree_3_C_Color1','Tree_4_A_Color1','Tree_4_C_Color1'];
@@ -173,7 +173,7 @@ function addKayKitForest(scene:THREE.Scene,trees:Array<MapPoint&{r:number;scale:
           const index=indices[localIndex],tree=trees[index];
           const targetHeight=5.8*tree.scale;
           const scale=targetHeight/height;
-          const yaw=(index*2.399963229728653)%Math.PI*2;
+          const yaw=(index*2.399963229728653)%(Math.PI*2);
           dummy.position.set(tree.x,0,tree.z);dummy.rotation.set(0,yaw,0);dummy.scale.setScalar(scale);dummy.updateMatrix();
           const matrix=dummy.matrix.clone().multiply(correction).multiply(source.matrixWorld);
           instances.setMatrixAt(localIndex,matrix);
