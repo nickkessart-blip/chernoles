@@ -25,17 +25,19 @@
     {
       "id": "hero.player",
       "kind": "character",
-      "status": "PLACEHOLDER",
+      "status": "IMPORTED",
       "displayName": "Следопыт",
-      "source": null,
-      "license": "PROJECT_ORIGINAL_PLACEHOLDER",
-      "file": null,
+      "source": "https://kaylousberg.itch.io/kaykit-character-animations",
+      "license": "CC0 1.0",
+      "file": "public/assets/kaykit-crew.glb; src/game/character-assets.ts",
       "performanceBudget": {
-        "triangles": 2500,
-        "textureMax": 512,
-        "materials": 2
+        "downloadBytes": 2098540,
+        "materials": 1,
+        "skins": 1,
+        "animationClips": 15,
+        "sourceBones": 28
       },
-      "notes": "Prototype player; replace model/rig/animations while preserving this ID."
+      "notes": "CC0 KayKit humanoid rig loaded as the base for the player. Idle, walk, run, hit and cheer clips are selected from the packed animation GLB. The authored cloak, weapon, medallion and team colors remain project-owned attachments."
     },
     {
       "id": "monster.revenant",
@@ -312,17 +314,18 @@
     {
       "id": "pack.kaykit-forest",
       "kind": "environment-pack",
-      "status": "LICENSE_VERIFIED",
+      "status": "IMPORTED",
       "displayName": "KayKit Forest Nature",
       "source": "https://kaylousberg.itch.io/kaykit-forest",
       "license": "CC0 1.0",
-      "file": null,
+      "file": "public/assets/kaykit-forest.glb; public/assets/THIRD_PARTY_ASSET_CREDITS.md",
       "performanceBudget": {
-        "targetTextureMax": 1024,
-        "targetMaterialsPerProp": 2,
-        "targetTrianglesPerProp": 2000
+        "downloadBytes": 396480,
+        "treeVariants": 6,
+        "materials": 1,
+        "instancedMeshesPerVariant": 1
       },
-      "notes": "Free creator-listed CC0 forest props; not imported yet. Candidate for replacing procedural pine/rock props once glTF/LOD import is added."
+      "notes": "CC0 KayKit forest asset bundle imported. Six tree variants are instantiated at procedural forest positions with a shared vertex-wind shader; existing procedural trees remain as a load-failure fallback."
     },
     {
       "id": "texture.ambientcg-ground085",
@@ -350,6 +353,37 @@
         "targetExternalDownloads": 0
       },
       "notes": "Free track with attribution requirement; not bundled because current original procedural theme avoids a large external runtime download. Add attribution before any later import."
+    },
+    {
+      "id": "hero.enemy-koshchei",
+      "kind": "character",
+      "status": "IMPORTED",
+      "displayName": "Кощей — базовый скелет",
+      "source": "https://kaylousberg.itch.io/kaykit-character-animations",
+      "license": "CC0 1.0",
+      "file": "public/assets/kaykit-crew.glb; src/game/character-assets.ts",
+      "performanceBudget": {
+        "downloadBytes": 2098540,
+        "materials": 1,
+        "skins": 1,
+        "animationClips": 15
+      },
+      "notes": "Shared CC0 rig instance tinted for the Dire team with project-authored dark mantle, crown, glowing eyes and weapon. Unique production skull armour remains to be modelled."
+    },
+    {
+      "id": "animation.kaykit-humanoid",
+      "kind": "animation",
+      "status": "IMPORTED",
+      "displayName": "Комплект базовых humanoid-анимаций",
+      "source": "https://kaylousberg.itch.io/kaykit-character-animations",
+      "license": "CC0 1.0",
+      "file": "public/assets/kaykit-crew.glb",
+      "performanceBudget": {
+        "animationClips": 15,
+        "skins": 1,
+        "materials": 0
+      },
+      "notes": "Packed CC0 mannequin rig with Idle_A, Walking_A, Running_A, Hit_A and other clips. Hit_A is configured as a one-shot; locomotion crossfades between idle and walk."
     }
   ]
 }
