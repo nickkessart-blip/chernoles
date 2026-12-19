@@ -23,7 +23,7 @@
 - [x] Перспективная камера, locked follow, free edge-pan и переключение C/HUD.
 - [x] Проверить текущую сборку на коммите `007b464` через GitHub Actions (Build #44 — success; security audit — 0 vulnerabilities).
 - [x] Проверить Pages deployment на коммите `007b464` (Deploy #37 — success; security audit — 0 vulnerabilities).
-- [ ] Полный browser smoke test и визуальный review; интерактивная проверка не выполнена.
+- [ ] Ручной browser smoke test и визуальный review; автоматический Chromium smoke test добавлен в CI/Pages и должен быть подтверждён первым запуском.
 - [ ] Проверить производительность на слабом устройстве.
 - [x] Устранить критический риск Vite dev-server CVE-2026-140097: обновить Vite до исправленной ветки 7.3.8+ и добавить полный `npm audit` для npm advisories любой серьёзности.
 

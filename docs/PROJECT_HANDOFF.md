@@ -29,10 +29,10 @@
 
 ### Репозиторий и сборка
 - Ветка: `main`.
-- Последний проверенный commit: `007b4647aaa2135e3e2a2c98d773d4c3e86962e7`.
+- Последний проверенный commit до browser smoke automation: `ed66725ad51338e9555a047dff6714fb66b92cbd`.
 - Клиентский прототип: `src/main.ts`, `src/style.css`, `index.html`.
 - Боевые чистые функции: `src/game/combat.ts`.
-- Сборка: `npm run build` (включает валидацию ассетов, TypeScript и Vite); CI отдельно выполняет `npm audit` (all severity levels).
+- Сборка: `npm run build` (валидация ассетов, TypeScript, Vite); CI и Pages выполняют `npm audit` и `npm run test:smoke` (Chromium/WebGL2).
 - GitHub Pages настроен workflow: `.github/workflows/pages.yml`.
 - Пакеты: `three@0.163.0`, TypeScript 5.4, Vite `^7.3.8`.
 - Node.js: `^20.19.0 || >=22.12.0`; CI на Node 20.20.2.
@@ -54,7 +54,7 @@
 - В коммите `770f637` камера ограничивается реальным прямоугольником игрового поля с учётом перспективного frustum; пределы пересчитываются при resize, возврат к герою сглажен.
 - В том же коммите исправлено обновление полосы здоровья: она остаётся в HUD и получает актуальное заполнение.
 - Коммит `69e9650` добавил отмену приказа движения при отсутствии прогресса в течение 0,75 секунды; это защита от зависшего приказа, не pathfinding.
-- Изменения и security gate прошли GitHub Actions Build #44 и Pages Deploy #37 на коммите `a54da50`; `npm audit` сообщил `found 0 vulnerabilities` для 22 установленных пакетов. Интерактивная браузерная проверка ещё не выполнена.
+- Build #45 и Pages Deploy #38 на `ed66725` прошли; полный `npm audit` сообщил `found 0 vulnerabilities` для 22 пакетов. Browser smoke automation добавляется в следующем коммите; ручной плейтест всё ещё не выполнен.
 
 ### Что не реализовано
 - Полная 3-линейная карта.

@@ -30,6 +30,10 @@ jobs:
         run: npm audit
       - name: Build game
         run: npm run build
+      - name: Install Chromium for browser smoke test
+        run: npx playwright install --with-deps chromium
+      - name: Browser smoke test
+        run: npm run test:smoke
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
