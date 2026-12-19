@@ -5,6 +5,7 @@ import { findPath, type NavigationPoint } from './game/navigation';
 import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
 import { createGameAudio } from './game/audio';
+import { attachKayKitHeroRig, type AnimatedHeroRig } from './game/character-assets';
 import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
 interface CreepUnit {
   team:TeamId;laneId:LaneId;role:CreepRole;slot:number;progress:number;x:number;z:number;
@@ -144,15 +145,16 @@ for(const obstacle of staticColliders){
 const radiantSpawn=getBaseHeroSpawnPosition('radiant');
 const direSpawn=getBaseHeroSpawnPosition('dire');
 const player=new THREE.Group();player.name='radiant-hero';
+const playerFallback=new THREE.Group();playerFallback.name='radiant-procedural-fallback';player.add(playerFallback);
 const playerBodyMat=mat(0x465b3e,.88);
-const playerBody=new THREE.Mesh(new THREE.CapsuleGeometry(.46,.86,3,7),playerBodyMat);playerBody.position.y=.96;player.add(playerBody);
+const playerBody=new THREE.Mesh(new THREE.CapsuleGeometry(.46,.86,3,7),playerBodyMat);playerBody.position.y=.96;playerFallback.add(playerBody);
+const playerHead=new THREE.Mesh(new THREE.SphereGeometry(.34,10,8),mat(0x302d25));playerHead.position.set(0,1.81,.06);playerFallback.add(playerHead);
+const playerHood=new THREE.Mesh(new THREE.SphereGeometry(.42,9,7),mat(0x344a35));playerHood.scale.set(1,1.08,.88);playerHood.position.set(0,1.91,-.02);playerFallback.add(playerHood);
+const playerFace=new THREE.Mesh(new THREE.SphereGeometry(.2,8,6),mat(0x88715a));playerFace.scale.set(.9,.72,.44);playerFace.position.set(0,1.78,.31);playerFallback.add(playerFace);
+for(const side of [-1,1]){const shoulder=new THREE.Mesh(new THREE.DodecahedronGeometry(.25),mat(0x566648,.65,.25));shoulder.position.set(side*.43,1.36,0);shoulder.scale.set(1.15,.82,1);playerFallback.add(shoulder);}
 const playerCloak=new THREE.Mesh(new THREE.ConeGeometry(.68,1.42,7),mat(0x263c2c,.98));playerCloak.position.set(0,.72,-.16);playerCloak.rotation.x=.08;player.add(playerCloak);
-const playerHead=new THREE.Mesh(new THREE.SphereGeometry(.34,10,8),mat(0x302d25));playerHead.position.set(0,1.81,.06);player.add(playerHead);
-const playerHood=new THREE.Mesh(new THREE.SphereGeometry(.42,9,7),mat(0x344a35));playerHood.scale.set(1,1.08,.88);playerHood.position.set(0,1.91,-.02);player.add(playerHood);
-const playerFace=new THREE.Mesh(new THREE.SphereGeometry(.2,8,6),mat(0x88715a));playerFace.scale.set(.9,.72,.44);playerFace.position.set(0,1.78,.31);player.add(playerFace);
 const playerMedallion=new THREE.Mesh(new THREE.OctahedronGeometry(.15),new THREE.MeshStandardMaterial({color:0xb8c985,emissive:0x58753b,emissiveIntensity:.75,metalness:.4,roughness:.3}));
 playerMedallion.position.set(0,1.23,.43);player.add(playerMedallion);
-for(const side of [-1,1]){const shoulder=new THREE.Mesh(new THREE.DodecahedronGeometry(.25),mat(0x566648,.65,.25));shoulder.position.set(side*.43,1.36,0);shoulder.scale.set(1.15,.82,1);player.add(shoulder);}
 const playerWeapon=new THREE.Group();playerWeapon.position.set(.56,1.06,0);playerWeapon.rotation.z=-.35;
 const playerBlade=new THREE.Mesh(new THREE.BoxGeometry(.105,.9,.055),mat(0xa6a27d,.28,.7));playerBlade.position.y=.53;playerWeapon.add(playerBlade);
 const playerGuard=new THREE.Mesh(new THREE.BoxGeometry(.4,.09,.11),mat(0x967649,.34,.72));playerGuard.position.y=.12;playerWeapon.add(playerGuard);
@@ -162,26 +164,37 @@ playerRing.rotation.x=-Math.PI/2;playerRing.position.y=.035;player.add(playerRin
 player.position.set(radiantSpawn.x,0,radiantSpawn.z);scene.add(player);
 
 const bot=new THREE.Group();bot.name='dire-bot-hero';
+const botFallback=new THREE.Group();botFallback.name='dire-procedural-fallback';bot.add(botFallback);
 const botBodyMat=new THREE.MeshStandardMaterial({color:0x70423a,roughness:.92,emissive:0x100605});
-const botBody=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.9,3,7),botBodyMat);botBody.position.y=.95;bot.add(botBody);
-const botCape=new THREE.Mesh(new THREE.ConeGeometry(.72,1.48,7),mat(0x482b2b,.97));botCape.position.set(0,.72,-.16);botCape.rotation.x=.08;bot.add(botCape);
+const botBody=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.9,3,7),botBodyMat);botBody.position.y=.95;botFallback.add(botBody);
 const bone=mat(0xb8ad91,.9);
-const botHead=new THREE.Mesh(new THREE.SphereGeometry(.36,10,8),bone);botHead.position.set(0,1.83,.08);bot.add(botHead);
-const botJaw=new THREE.Mesh(new THREE.BoxGeometry(.39,.17,.28),bone);botJaw.position.set(0,1.58,.22);bot.add(botJaw);
+const botHead=new THREE.Mesh(new THREE.SphereGeometry(.36,10,8),bone);botHead.position.set(0,1.83,.08);botFallback.add(botHead);
+const botJaw=new THREE.Mesh(new THREE.BoxGeometry(.39,.17,.28),bone);botJaw.position.set(0,1.58,.22);botFallback.add(botJaw);
 const eyeMat=new THREE.MeshBasicMaterial({color:0xff6a38,toneMapped:false});
 for(const side of [-1,1]){
- const socket=new THREE.Mesh(new THREE.SphereGeometry(.105,7,6),mat(0x241815));socket.position.set(side*.15,1.88,.35);bot.add(socket);
- const eye=new THREE.Mesh(new THREE.SphereGeometry(.055,7,6),eyeMat);eye.position.set(side*.15,1.88,.405);bot.add(eye);
- const shoulder=new THREE.Mesh(new THREE.DodecahedronGeometry(.29),mat(0x5b3931,.68,.28));shoulder.position.set(side*.46,1.35,0);bot.add(shoulder);
- const spike=new THREE.Mesh(new THREE.ConeGeometry(.11,.38,5),bone);spike.position.set(side*.25,2.18,.02);spike.rotation.z=side*-.3;bot.add(spike);
+ const socket=new THREE.Mesh(new THREE.SphereGeometry(.105,7,6),mat(0x241815));socket.position.set(side*.15,1.88,.35);botFallback.add(socket);
+ const eye=new THREE.Mesh(new THREE.SphereGeometry(.055,7,6),eyeMat);eye.position.set(side*.15,1.88,.405);botFallback.add(eye);
+ const shoulder=new THREE.Mesh(new THREE.DodecahedronGeometry(.29),mat(0x5b3931,.68,.28));shoulder.position.set(side*.46,1.35,0);botFallback.add(shoulder);
+ const spike=new THREE.Mesh(new THREE.ConeGeometry(.11,.38,5),bone);spike.position.set(side*.25,2.18,.02);spike.rotation.z=side*-.3;botFallback.add(spike);
 }
+const botCape=new THREE.Mesh(new THREE.ConeGeometry(.72,1.48,7),mat(0x482b2b,.97));botCape.position.set(0,.72,-.16);botCape.rotation.x=.08;bot.add(botCape);
 const botCrown=new THREE.Mesh(new THREE.CylinderGeometry(.27,.4,.16,7),mat(0x9a7946,.34,.72));botCrown.position.y=2.12;bot.add(botCrown);
+const botEyeGlow=new THREE.Group();botEyeGlow.name='koshchei-eye-glow';
+for(const side of [-1,1]){
+ const socket=new THREE.Mesh(new THREE.SphereGeometry(.105,7,6),mat(0x241815));socket.position.set(side*.15,1.88,.35);botEyeGlow.add(socket);
+ const eye=new THREE.Mesh(new THREE.SphereGeometry(.055,7,6),eyeMat);eye.position.set(side*.15,1.88,.405);botEyeGlow.add(eye);
+}
+bot.add(botEyeGlow);
 const botWeapon=new THREE.Group();botWeapon.position.set(-.56,1.12,0);botWeapon.rotation.z=.35;
 const botBlade=new THREE.Mesh(new THREE.BoxGeometry(.14,1.02,.08),mat(0x826c5a,.32,.6));botBlade.position.y=.55;botWeapon.add(botBlade);
 const botGuard=new THREE.Mesh(new THREE.BoxGeometry(.43,.11,.14),mat(0x876349,.4,.7));botGuard.position.y=.12;botWeapon.add(botGuard);bot.add(botWeapon);
 const botRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,32),new THREE.MeshBasicMaterial({color:0xd08b72,side:THREE.DoubleSide,transparent:true,opacity:.78}));
 botRing.rotation.x=-Math.PI/2;botRing.position.y=.035;bot.add(botRing);
 bot.position.set(direSpawn.x,0,direSpawn.z);scene.add(bot);
+
+let playerRig:AnimatedHeroRig|null=null,botRig:AnimatedHeroRig|null=null;
+void attachKayKitHeroRig(player,playerFallback,'radiant').then(rig=>{playerRig=rig;});
+void attachKayKitHeroRig(bot,botFallback,'dire').then(rig=>{botRig=rig;});
 
 const hero=createCombatant({maxHealth:1000,health:1000,attackDamage:58,attackRange:3.4,attackCooldown:.92,moveSpeed:5.4,armor:6});
 const enemyHero=createCombatant({maxHealth:900,health:900,attackDamage:42,attackRange:3.25,attackCooldown:1.2,moveSpeed:3.5,armor:5});
