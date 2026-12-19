@@ -126,3 +126,10 @@
 - [x] Изучены раздельные camera/minimap/shop слои в OMOBA (Bevy), edge pan/zoom в SimpleWars, Three.js camera/minimap в Heroes 3 RTS и инвентарь/minimap в Flare Engine.
 - [x] Зафиксированы ссылки на конкретные source files и ограничения лицензий без переноса чужих assets/code.
 - [ ] Перенести серверную authority покупки, quick-buy queue, camera focus и visibility-aware minimap в собственную архитектуру поэтапно.
+
+
+### P0: readable lane-creep silhouettes (2026-12-20)
+- [x] Replace one shared capsule with three merged low-poly silhouettes: melee warrior, ranged archer and siege cart.
+- [x] Keep each role batched in team InstancedMesh groups; avoid one Object3D per creep.
+- [x] Add geometry tests for distinct topology, normals and silhouette proportions.
+- [ ] Review the silhouettes in a real browser screenshot and tune scale/materials against final art direction.

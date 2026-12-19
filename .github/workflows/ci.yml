@@ -30,6 +30,8 @@ jobs:
         run: npm run test:map
       - name: Shop economy unit tests
         run: npm run test:shop
+      - name: Low-poly creep geometry tests
+        run: npm run test:creeps
       - name: Security audit (all vulnerabilities)
         run: npm audit
       - name: TypeScript and production build

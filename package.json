@@ -15,7 +15,8 @@
     "test:navigation": "tsx --test scripts/navigation.test.ts",
     "test:rules": "tsx --test scripts/moba-rules.test.ts",
     "test:map": "tsx --test scripts/map-layout.test.ts",
-    "test:shop": "tsx --test scripts/shop.test.ts"
+    "test:shop": "tsx --test scripts/shop.test.ts",
+    "test:creeps": "tsx --test scripts/creep-visuals.test.ts"
   },
   "dependencies": {
     "three": "0.163.0"

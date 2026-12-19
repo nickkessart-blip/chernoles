@@ -4,6 +4,7 @@ import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCo
 import { findPath, type NavigationPoint } from './game/navigation';
 import { LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, WATCH_SITES, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
+import { createCreepVisualGeometries } from './game/creep-visuals';
 import { INVENTORY_CAPACITY, SHOP_ITEMS, STARTING_GOLD, accruePassiveGold, canPurchaseAtDistance, getShopItem, purchaseShopItem, type ItemCategory, type ItemId } from './game/shop';
 import { createGameAudio } from './game/audio';
 import { attachKayKitHeroRig, type AnimatedHeroRig } from './game/character-assets';
@@ -62,6 +63,7 @@ function setCameraZoom(value:number){
   app.dataset.cameraZoom=cameraZoom.toFixed(2);
 }
 app.dataset.cameraZoom='1.00';
+app.dataset.creepVisualRoles='melee,ranged,siege';
 
 let renderer:THREE.WebGLRenderer;
 try{renderer=new THREE.WebGLRenderer({antialias:false,powerPreference:'low-power'});}
@@ -246,16 +248,33 @@ let statusTimer=7;
 const heroBaseCooldown=hero.stats.attackCooldown;
 
 const MAX_CREEPS=96;
-const creepGeometry=new THREE.CapsuleGeometry(.3,.38,2,5);
-const creepMeshes:Record<TeamId,THREE.InstancedMesh>={
-  radiant:new THREE.InstancedMesh(creepGeometry,mat(0x849b69),MAX_CREEPS),
-  dire:new THREE.InstancedMesh(creepGeometry,mat(0x9a6254),MAX_CREEPS)
+const creepGeometryByRole=createCreepVisualGeometries();
+const creepRoles=['melee','ranged','siege'] as const;
+type TeamCreepMeshes=Record<CreepRole,THREE.InstancedMesh>;
+const makeCreepMaterial=(color:number)=>new THREE.MeshStandardMaterial({color,roughness:.94,metalness:.02,flatShading:true});
+const creepMeshes:Record<TeamId,TeamCreepMeshes>={
+  radiant:{
+    melee:new THREE.InstancedMesh(creepGeometryByRole.melee,makeCreepMaterial(0x728653),MAX_CREEPS),
+    ranged:new THREE.InstancedMesh(creepGeometryByRole.ranged,makeCreepMaterial(0xa6a477),MAX_CREEPS),
+    siege:new THREE.InstancedMesh(creepGeometryByRole.siege,makeCreepMaterial(0x9a8156),MAX_CREEPS)
+  },
+  dire:{
+    melee:new THREE.InstancedMesh(creepGeometryByRole.melee,makeCreepMaterial(0x8b5748),MAX_CREEPS),
+    ranged:new THREE.InstancedMesh(creepGeometryByRole.ranged,makeCreepMaterial(0xb77b66),MAX_CREEPS),
+    siege:new THREE.InstancedMesh(creepGeometryByRole.siege,makeCreepMaterial(0x8d6a5a),MAX_CREEPS)
+  }
 };
-creepMeshes.radiant.name='radiant-lane-creeps';creepMeshes.dire.name='dire-lane-creeps';
 const zeroMatrix=new THREE.Matrix4().compose(new THREE.Vector3(0,-100,0),new THREE.Quaternion(),new THREE.Vector3(0,0,0));
 for(const team of ['radiant','dire'] as const){
-  for(let i=0;i<MAX_CREEPS;i++)creepMeshes[team].setMatrixAt(i,zeroMatrix);
-  creepMeshes[team].instanceMatrix.needsUpdate=true;scene.add(creepMeshes[team]);
+  for(const role of creepRoles){
+    const mesh=creepMeshes[team][role];
+    mesh.name=team+'-'+role+'-lane-creeps';
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled=true;
+    mesh.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,0,0),160);
+    for(let i=0;i<MAX_CREEPS;i++)mesh.setMatrixAt(i,zeroMatrix);
+    mesh.instanceMatrix.needsUpdate=true;scene.add(mesh);
+  }
 }
 const creepSlots:Record<TeamId,Array<CreepUnit|null>>={radiant:Array(MAX_CREEPS).fill(null),dire:Array(MAX_CREEPS).fill(null)};
 const creeps:CreepUnit[]=[];
@@ -431,7 +450,7 @@ function damageBuilding(building:StructureState,damage:number,award=true,sourceT
 }
 function deactivateCreep(unit:CreepUnit,killer:TeamId,heroLastHit=false){
   if(!unit.active)return;
-  unit.active=false;creepMeshes[unit.team].setMatrixAt(unit.slot,zeroMatrix);creepMeshes[unit.team].instanceMatrix.needsUpdate=true;creepSlots[unit.team][unit.slot]=null;
+  unit.active=false;const mesh=creepMeshes[unit.team][unit.role];mesh.setMatrixAt(unit.slot,zeroMatrix);mesh.instanceMatrix.needsUpdate=true;creepSlots[unit.team][unit.slot]=null;
   const rewards=calculateCreepRewards({playerTeam:'radiant',creepTeam:unit.team,killerTeam:killer,heroLastHit,
     heroAlive:hero.alive,heroDistance:distanceXZ(player.position,unit),bounty:unit.bounty,experience:unit.experience});
   gold+=rewards.gold;
@@ -914,17 +933,24 @@ function updateHud(){
     const timer=button.querySelector<HTMLElement>('.cooldown');if(timer)timer.textContent=cd>0?cd.toFixed(1):'';
   }
 }
+const creepMeshDirty:Record<TeamId,Record<CreepRole,boolean>>={
+  radiant:{melee:false,ranged:false,siege:false},dire:{melee:false,ranged:false,siege:false}
+};
 function updateCreepInstances(){
   for(const team of ['radiant','dire'] as const){
-    const mesh=creepMeshes[team];let dirty=false;
+    const dirty=creepMeshDirty[team];dirty.melee=false;dirty.ranged=false;dirty.siege=false;
     for(const c of creeps){
       if(!c.active||c.team!==team)continue;
-      dummy.position.set(c.x,.62,c.z);const s=c.role==='siege'?1.18:c.role==='ranged'?.92:.78;
-      const pulse=c.attackAnimation>0?1+Math.sin((c.attackAnimation/.2)*Math.PI)*.13:1;
-      dummy.scale.set(s*pulse,s*pulse,s*pulse);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();
-      mesh.setMatrixAt(c.slot,dummy.matrix);dirty=true;
+      const mesh=creepMeshes[team][c.role];
+      const scale=c.role==='siege'?.9:c.role==='ranged'?.94:1;
+      const pulse=c.attackAnimation>0?1+Math.sin((c.attackAnimation/.2)*Math.PI)*.07:1;
+      dummy.position.set(c.x,0,c.z);
+      dummy.scale.set(scale*pulse,scale*pulse,scale*pulse);
+      dummy.rotation.set(0,team==='radiant'?0:Math.PI,c.role==='siege'?0:Math.sin(c.attackAnimation*16)*.025);
+      dummy.updateMatrix();
+      mesh.setMatrixAt(c.slot,dummy.matrix);dirty[c.role]=true;
     }
-    if(dirty)mesh.instanceMatrix.needsUpdate=true;
+    for(const role of creepRoles)if(dirty[role])creepMeshes[team][role].instanceMatrix.needsUpdate=true;
   }
 }
 function updateHeroAttackAnimations(dt:number){
@@ -977,7 +1003,7 @@ function updateWorldHealthOverlay(){
   }
   for(const creep of creeps){
     if(!creep.active||creep.health>=creep.maxHealth)continue;
-    const p=projectWorldPoint(creep.x,creep.role==='siege'?2.25:1.72,creep.z);
+    const p=projectWorldPoint(creep.x,creep.role==='siege'?1.85:creep.role==='ranged'?1.62:1.68,creep.z);
     if(p)drawWorldHealthBar(p,creep.health,creep.maxHealth,creep.team,creep.role==='siege'?36:30);
   }
   for(const building of buildings){
