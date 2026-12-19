@@ -157,7 +157,7 @@ function addStonePatch(x: number, z: number, scale = 1) {
     stoneGroundMaterial
   );
   stones.rotation.x = -Math.PI / 2;
-  stones.rotation.z = Math.sin(x * 1.7 + z * 0.9) * 0.65;
+  stones.rotation.y = Math.sin(x * 1.7 + z * 0.9) * 0.65;
   stones.position.set(x, 0.012, z);
   scene.add(stones);
 }
