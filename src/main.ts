@@ -159,6 +159,12 @@ document.addEventListener('pointerlockerror', () => {
   renderer.domElement.classList.remove('pointer-locked');
 });
 
+document.addEventListener('keydown', (event) => {
+  if (event.code === 'Escape' && document.pointerLockElement === renderer.domElement) {
+    document.exitPointerLock();
+  }
+});
+
 window.addEventListener('mouseleave', () => {
   if (!edgePanPointer.locked) edgePanPointer.inside = false;
 });

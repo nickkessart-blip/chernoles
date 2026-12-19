@@ -38,7 +38,7 @@ try {
     await page.mouse.move(1100, 700);
   }
   await page.keyboard.press('Escape');
-  await page.waitForTimeout(80);
+  await page.waitForFunction(() => document.pointerLockElement === null, { timeout: 1500 });
   assert.equal(await page.evaluate(() => document.pointerLockElement === null), true, 'Escape releases pointer lock');
   await page.keyboard.press('c');
   assert.equal(await cameraButton.getAttribute('aria-pressed'), 'true', 'C returns to hero after mouse release');
