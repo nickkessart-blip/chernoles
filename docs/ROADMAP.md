@@ -21,13 +21,13 @@
 - [x] Процедурная текстура камней без коллизии.
 - [x] День/ночь и локальные источники света.
 - [x] Перспективная камера, locked follow, free edge-pan и переключение C/HUD.
-- [x] Проверить текущую сборку на коммите `770f637` через GitHub Actions (Build #36 — success).
-- [x] Проверить Pages deployment на коммите `770f637` (Deploy #29 — success).
+- [x] Проверить текущую сборку на коммите `007b464` через GitHub Actions (Build #43 — success; security audit — 0 vulnerabilities).
+- [x] Проверить Pages deployment на коммите `007b464` (Deploy #36 — success; security audit — 0 vulnerabilities).
 - [ ] Полный browser smoke test и визуальный review; интерактивная проверка не выполнена.
 - [ ] Проверить производительность на слабом устройстве.
 - [x] Устранить критический риск Vite dev-server CVE-2026-140097: обновить Vite до исправленной ветки 7.3.8+ и добавить CI-аудит критических npm advisories.
 
-**Текущий P0 статус:** `770f637` добавил frustum-aware camera bounds, пересчёт при resize, плавный возврат locked camera и исправление динамической полоски HP. `69e9650` отменяет приказ движения после 0,75 секунды без прогресса, чтобы не оставлять зависший маркер. Build #38 и Pages Deploy #31 успешны на `69e9650`; browser smoke/playtest остаются открытыми. Полноценный pathfinding не реализован.
+**Текущий P0 статус:** `770f637` добавил frustum-aware camera bounds, пересчёт при resize, плавный возврат locked camera и исправление динамической полоски HP. `69e9650` отменяет приказ движения после 0,75 секунды без прогресса, чтобы не оставлять зависший маркер. `63178b1` обновил Vite до 7.3.8+ и добавил проверку npm audit. Build #43 и Pages Deploy #36 успешны на `007b464`; npm audit — 0 vulnerabilities. Browser smoke/playtest остаются открытыми. Полноценный pathfinding не реализован.
 
 ## Этап 2. Рефакторинг и основа карты
 - [ ] Выделить camera controller и input module.
