@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import './style.css';
 import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
+import { findPath, type NavigationPoint } from './game/navigation';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
@@ -423,6 +424,8 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const target = new THREE.Vector3();
 const moveDirection = new THREE.Vector3();
 let moving = false;
+let route: NavigationPoint[] = [];
+let routeIndex = 0;
 let movementStallTime = 0;
 const movementStallLimit = 0.75;
 const heroRadius = 0.62;
@@ -452,11 +455,26 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
   raycaster.setFromCamera(pointer, camera);
   const hit = new THREE.Vector3();
   if (raycaster.ray.intersectPlane(groundPlane, hit) && heroCombat.alive) {
-    target.set(THREE.MathUtils.clamp(hit.x, -15, 15), 0, THREE.MathUtils.clamp(hit.z, -22, 22));
-    destinationMarker.position.set(target.x, 0.055, target.z);
-    destinationMarker.visible = true;
-    movementStallTime = 0;
-    moving = true;
+    const destination = { x: THREE.MathUtils.clamp(hit.x, -15, 15), z: THREE.MathUtils.clamp(hit.z, -22, 22) };
+    route = findPath(
+      { x: player.position.x, z: player.position.z },
+      destination,
+      PLAYFIELD_BOUNDS,
+      (x, z) => collides(x, z, heroRadius)
+    );
+    routeIndex = 0;
+    if (route.length) {
+      const endpoint = route[route.length - 1];
+      target.set(endpoint.x, 0, endpoint.z);
+      destinationMarker.position.set(endpoint.x, 0.055, endpoint.z);
+      destinationMarker.visible = true;
+      movementStallTime = 0;
+      moving = true;
+    } else {
+      moving = false;
+      destinationMarker.visible = false;
+      if (hint) hint.textContent = 'Не удалось найти свободный путь к этой точке.';
+    }
   }
 });
 
@@ -538,13 +556,22 @@ function animate() {
   }
 
   if (moving && heroCombat.alive) {
+    const waypoint = route[routeIndex];
+    if (!waypoint) {
+      moving = false;
+      destinationMarker.visible = false;
+    } else {
+    target.set(waypoint.x, 0, waypoint.z);
     moveDirection.subVectors(target, player.position);
     moveDirection.y = 0;
     const distance = moveDirection.length();
-    if (distance < 0.12) {
-      moving = false;
+    if (distance < 0.18) {
+      routeIndex += 1;
       movementStallTime = 0;
-      destinationMarker.visible = false;
+      if (routeIndex >= route.length) {
+        moving = false;
+        destinationMarker.visible = false;
+      }
     } else {
       moveDirection.normalize();
       const step = Math.min(heroCombat.stats.moveSpeed * dt, distance);
@@ -554,7 +581,10 @@ function animate() {
       if (!collides(player.position.x, nextZ, heroRadius)) player.position.z = nextZ;
       player.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
 
-      const remainingDistance = Math.hypot(target.x - player.position.x, target.z - player.position.z);
+      const nextWaypoint = route[routeIndex];
+      const remainingDistance = nextWaypoint
+        ? Math.hypot(nextWaypoint.x - player.position.x, nextWaypoint.z - player.position.z)
+        : 0;
       if (remainingDistance < distance - 0.001) {
         movementStallTime = 0;
       } else {
@@ -567,6 +597,7 @@ function animate() {
         destinationMarker.visible = false;
         if (hint) hint.textContent = 'Путь преграждён. Выбери точку с другой стороны препятствия.';
       }
+    }
     }
   }
   if (cameraLocked) {
