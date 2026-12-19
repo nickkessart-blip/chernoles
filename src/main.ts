@@ -423,6 +423,8 @@ const groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0);
 const target = new THREE.Vector3();
 const moveDirection = new THREE.Vector3();
 let moving = false;
+let movementStallTime = 0;
+const movementStallLimit = 0.75;
 const heroRadius = 0.62;
 const enemyRadius = 0.68;
 
@@ -453,6 +455,7 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
     target.set(THREE.MathUtils.clamp(hit.x, -15, 15), 0, THREE.MathUtils.clamp(hit.z, -22, 22));
     destinationMarker.position.set(target.x, 0.055, target.z);
     destinationMarker.visible = true;
+    movementStallTime = 0;
     moving = true;
   }
 });
@@ -491,6 +494,7 @@ function animate() {
 
   if (!heroCombat.alive) {
     moving = false;
+    movementStallTime = 0;
     destinationMarker.visible = false;
     heroRespawnTimer -= dt;
     if (heroRespawnTimer <= 0) {
@@ -539,21 +543,29 @@ function animate() {
     const distance = moveDirection.length();
     if (distance < 0.12) {
       moving = false;
+      movementStallTime = 0;
       destinationMarker.visible = false;
     } else {
       moveDirection.normalize();
       const step = Math.min(heroCombat.stats.moveSpeed * dt, distance);
       const nextX = player.position.x + moveDirection.x * step;
       const nextZ = player.position.z + moveDirection.z * step;
-      let blocked = false;
       if (!collides(nextX, player.position.z, heroRadius)) player.position.x = nextX;
-      else blocked = true;
       if (!collides(player.position.x, nextZ, heroRadius)) player.position.z = nextZ;
-      else blocked = true;
       player.rotation.y = Math.atan2(moveDirection.x, moveDirection.z);
-      if (blocked && Math.abs(player.position.x - target.x) < 0.3 && Math.abs(player.position.z - target.z) < 0.3) {
+
+      const remainingDistance = Math.hypot(target.x - player.position.x, target.z - player.position.z);
+      if (remainingDistance < distance - 0.001) {
+        movementStallTime = 0;
+      } else {
+        movementStallTime += dt;
+      }
+
+      if (movementStallTime >= movementStallLimit) {
         moving = false;
+        movementStallTime = 0;
         destinationMarker.visible = false;
+        if (hint) hint.textContent = 'Путь преграждён. Выбери точку с другой стороны препятствия.';
       }
     }
   }
