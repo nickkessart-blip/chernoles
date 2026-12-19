@@ -9,13 +9,19 @@ try{
  page.on('pageerror',error=>pageErrors.push(error.message));
  const response=await page.goto(baseUrl,{waitUntil:'load'});
  assert.equal(response?.status(),200);
- await page.locator('#app > canvas').waitFor({state:'visible'});
+ await page.locator('#app > canvas:not(#world-health-overlay)').waitFor({state:'visible'});
  await page.locator('#minimap').waitFor({state:'visible'});
+ await page.locator('#world-health-overlay').waitFor({state:'visible'});
+ const healthOverlay=await page.locator('#world-health-overlay').evaluate(el=>({
+  width:el.width,height:el.height,pointerEvents:getComputedStyle(el).pointerEvents
+ }));
+ assert.ok(healthOverlay.width>0&&healthOverlay.height>0,'world health overlay must have a drawing surface');
+ assert.equal(healthOverlay.pointerEvents,'none','health overlay must not intercept game input');
  await page.locator('[data-ability="q"]').waitFor({state:'visible'});
  await page.locator('[data-item="blade"]').waitFor({state:'visible'});
  const state=await page.evaluate(()=>({
   title:document.title,
-  webgl2:Boolean(document.querySelector('#app > canvas')?.getContext('webgl2')),
+  webgl2:Boolean(document.querySelector('#app > canvas:not(#world-health-overlay)')?.getContext('webgl2')),
   hero:document.querySelector('.hero-identity strong')?.textContent,
   minimap:document.querySelector('#minimap')?.getAttribute('width'),
   score:document.querySelector('#score')?.textContent
@@ -32,9 +38,9 @@ try{
  assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true');
  await page.keyboard.press('Escape');
  await page.locator('[data-item="blade"]').click();
- await page.locator('#app > canvas').click({button:'right',position:{x:650,y:440}});
+ await page.locator('#app > canvas:not(#world-health-overlay)').click({button:'right',position:{x:650,y:440}});
  await page.setViewportSize({width:1024,height:768});
- await page.waitForFunction(()=>{const c=document.querySelector('#app > canvas');return c?.width===1024&&c?.height===768;});
+ await page.waitForFunction(()=>{const c=document.querySelector('#app > canvas:not(#world-health-overlay)');return c?.width===1024&&c?.height===768;});
  assert.deepEqual(pageErrors,[],'no uncaught page errors');
  console.log('Classic MOBA smoke passed: WebGL2, minimap, waves, abilities, shop, camera, right-click, resize.');
 }finally{await browser.close();}
