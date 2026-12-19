@@ -53,15 +53,45 @@
         <button class="ability ability-r ultimate" data-ability="r" type="button" aria-label="R — Гнев межи"><span class="ability-art atlas-cell atlas-r"></span><b>R</b><span class="ability-name">ГНЕВ</span><i class="cooldown"></i></button>
       </div>
       <div class="shop-panel">
-        <div class="shop-heading"><strong>ЛАВКА</strong><span>АРТЕФАКТЫ</span></div>
-        <div class="shop-items">
-          <button data-item="blade" type="button" aria-label="Купить Клинок за 260 золота"><span class="item-art atlas-cell atlas-blade"></span><span>КЛИНОК<small>260</small></span></button>
-          <button data-item="boots" type="button" aria-label="Купить Сапоги за 300 золота"><span class="item-art atlas-cell atlas-boots"></span><span>САПОГИ<small>300</small></span></button>
-          <button data-item="heart" type="button" aria-label="Купить Сердце за 450 золота"><span class="item-art atlas-cell atlas-heart"></span><span>СЕРДЦЕ<small>450</small></span></button>
+        <div class="shop-heading"><strong>СНАРЯЖЕНИЕ</strong><span id="inventoryCount">0/6</span></div>
+        <div class="inventory-slots" id="inventorySlots" aria-label="Инвентарь героя">
+          <button type="button" data-inventory-slot="0" aria-label="Пустой слот инвентаря 1"><span class="inventory-empty">1</span></button>
+          <button type="button" data-inventory-slot="1" aria-label="Пустой слот инвентаря 2"><span class="inventory-empty">2</span></button>
+          <button type="button" data-inventory-slot="2" aria-label="Пустой слот инвентаря 3"><span class="inventory-empty">3</span></button>
+          <button type="button" data-inventory-slot="3" aria-label="Пустой слот инвентаря 4"><span class="inventory-empty">4</span></button>
+          <button type="button" data-inventory-slot="4" aria-label="Пустой слот инвентаря 5"><span class="inventory-empty">5</span></button>
+          <button type="button" data-inventory-slot="5" aria-label="Пустой слот инвентаря 6"><span class="inventory-empty">6</span></button>
         </div>
-        <small id="shopMessage">ПОКУПАЙ У ФОНТАНА</small>
+        <button id="shopToggle" class="shop-open-button" type="button" aria-expanded="false">МАГАЗИН <kbd>B</kbd></button>
+        <small id="shopMessage">СТАРТОВАЯ ЗАКУПКА</small>
       </div>
     </section>
+    <aside class="shop-modal" id="shopModal" role="dialog" aria-modal="true" aria-labelledby="shopTitle" aria-hidden="true" hidden>
+      <div class="shop-modal-backdrop" data-shop-backdrop></div>
+      <section class="shop-window">
+        <header class="shop-window-header">
+          <div><span class="shop-eyebrow">ЛАВКА МЕЖИ</span><strong id="shopTitle">СНАРЯЖЕНИЕ И АРТЕФАКТЫ</strong></div>
+          <div class="shop-header-actions"><b id="shopBalance">600 ЗОЛОТА</b><button id="shopClose" type="button" aria-label="Закрыть магазин">×</button></div>
+        </header>
+        <nav class="shop-categories" aria-label="Категории предметов">
+          <button type="button" class="is-active" data-shop-filter="all">ВСЕ ПРЕДМЕТЫ</button>
+          <button type="button" data-shop-filter="attack">АТАКА</button>
+          <button type="button" data-shop-filter="mobility">МОБИЛЬНОСТЬ</button>
+          <button type="button" data-shop-filter="survival">ЗАЩИТА</button>
+          <button type="button" data-shop-filter="magic">МАГИЯ</button>
+        </nav>
+        <div class="shop-window-body">
+          <div class="shop-catalog" id="shopCatalog"></div>
+          <aside class="shop-side-panel">
+            <strong>ВАШ ИНВЕНТАРЬ</strong><span class="shop-side-count" id="shopCapacity">0/6</span>
+            <p>Покупки занимают один из шести слотов. Предметы сохраняются после смерти.</p>
+            <div class="shop-side-note">Золото за добивания, убийства и строения. Дополнительно: +1 золото в секунду.</div>
+            <div class="shop-status" id="shopStatus">ФОНТАН: ПОКУПКИ ДОСТУПНЫ</div>
+          </aside>
+        </div>
+        <footer class="shop-window-footer"><span>ПОКУПКИ ДОСТУПНЫ У ФОНТАНА</span><span>ЗАКРЫТЬ: ESC · ОТКРЫТЬ: B</span></footer>
+      </section>
+    </aside>
 
     <div class="game-over" id="gameOver" hidden>
       <div class="game-over-card"><div class="game-over-mark">ᛟ</div><span class="game-over-kicker">ПЕСНЬ ЧЁРНОГО ЛЕСА</span><strong id="gameOverTitle">ПОБЕДА</strong><span>Древний пал. Матч завершён.</span><button id="restartMatch" type="button">НОВЫЙ МАТЧ</button></div>

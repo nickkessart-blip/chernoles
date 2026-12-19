@@ -4,6 +4,7 @@ import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCo
 import { findPath, type NavigationPoint } from './game/navigation';
 import { LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, WATCH_SITES, RIVER_PATH, getBaseHeroSpawnPosition, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
+import { BASE_SHOP_RADIUS, INVENTORY_CAPACITY, SHOP_ITEMS, STARTING_GOLD, accruePassiveGold, getShopItem, purchaseShopItem, type ItemCategory, type ItemId } from './game/shop';
 import { createGameAudio } from './game/audio';
 import { attachKayKitHeroRig, type AnimatedHeroRig } from './game/character-assets';
 import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
@@ -234,8 +235,9 @@ void attachKayKitHeroRig(bot,botFallback,'dire').then(rig=>{botRig=rig;});
 const hero=createCombatant({maxHealth:1000,health:1000,attackDamage:58,attackRange:3.4,attackCooldown:.92,moveSpeed:5.4,armor:6});
 const enemyHero=createCombatant({maxHealth:900,health:900,attackDamage:42,attackRange:3.25,attackCooldown:1.2,moveSpeed:3.5,armor:5});
 let playerAttackAnimation=0,botAttackAnimation=0;
-let heroMana=300,maxMana=300,heroXp=0,heroLevel=1,gold=600,heroKills=0,deaths=0;
-let moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97,botMoving=false;
+let heroMana=300,maxMana=300,heroXp=0,heroLevel=1,gold=STARTING_GOLD,heroKills=0,deaths=0;
+const inventory:ItemId[]=[];
+let inventoryAttackSpeed=0,goldIncomeRemainder=0,moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97,botMoving=false;
 let attackOrderActive=false;
 let gameOver:TeamId|null=null;
 let waveNumber=0,waveTimer=2,gameTime=0;
@@ -300,6 +302,16 @@ const gameOverPanel=document.querySelector<HTMLDivElement>('#gameOver')!;
 const miniMap=document.querySelector<HTMLCanvasElement>('#minimap')!;
 const miniContext=miniMap.getContext('2d')!;
 const shopMessage=document.querySelector<HTMLElement>('#shopMessage')!;
+const shopModal=document.querySelector<HTMLElement>('#shopModal')!;
+const shopCatalog=document.querySelector<HTMLElement>('#shopCatalog')!;
+const shopBalance=document.querySelector<HTMLElement>('#shopBalance')!;
+const shopCapacity=document.querySelector<HTMLElement>('#shopCapacity')!;
+const inventoryCountLabel=document.querySelector<HTMLElement>('#inventoryCount')!;
+const shopStatus=document.querySelector<HTMLElement>('#shopStatus')!;
+const shopToggle=document.querySelector<HTMLButtonElement>('#shopToggle')!;
+const shopClose=document.querySelector<HTMLButtonElement>('#shopClose')!;
+const inventorySlots=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-inventory-slot]'));
+let shopOpen=false,activeShopCategory:ItemCategory|'all'='all';
 
 const cooldowns:Record<'q'|'w'|'e'|'r',number>={q:0,w:0,e:0,r:0};
 const abilityButtons=Array.from(document.querySelectorAll<HTMLButtonElement>('[data-ability]'));
@@ -312,7 +324,7 @@ const skillInfo:Record<'q'|'w'|'e'|'r',{name:string;cost:number;cooldown:number}
 
 function setStatus(message:string,seconds=3){statusMessage=message;statusTimer=seconds;statusLabel.textContent=message;}
 function updateHint(){
-  hint.textContent=cursor.locked?'Свободный обзор · веди виртуальный курсор к краю · Esc — освободить мышь':'ПКМ — приказ движения · A — атака · S — стоп · Q W E R — способности · C — обзор карты';
+  hint.textContent=cursor.locked?'Свободный обзор · край экрана — панорама · Esc — освободить мышь':'ПКМ — движение · ЛКМ мини-карты — камера · ПКМ мини-карты — движение · B — магазин · QWER — способности · F1 — к герою';
 }
 function updateCameraButton(){
   cameraButton.textContent=cameraLocked?'КАМЕРА: НА ГЕРОЕ':'КАМЕРА: СВОБОДНАЯ';
@@ -325,6 +337,7 @@ function toggleCamera(){
 }
 cameraButton.addEventListener('click',toggleCamera);
 window.addEventListener('keydown',event=>{
+  if(shopOpen)return;
   if(event.code==='KeyC'&&!event.repeat)toggleCamera();
   else if(event.code==='F1'&&!event.repeat){
     event.preventDefault();cameraLocked=true;updateCameraButton();
@@ -743,6 +756,8 @@ function attackNearest(){
 window.addEventListener('keydown',event=>{
   if(event.repeat||gameOver)return;
   const key=event.key.toLowerCase();
+  if(key==='b'){toggleShop();return;}
+  if(shopOpen){if(event.code==='Escape')setShopOpen(false);return;}
   if(key==='q'||key==='w'||key==='e'||key==='r')castAbility(key);
   else if(key==='a')attackNearest();
   else if(key==='s'){isMoving=false;attackOrderActive=false;route=[];setStatus('Приказы остановлены.',1.4);}
@@ -750,17 +765,72 @@ window.addEventListener('keydown',event=>{
 });
 for(const button of abilityButtons)button.addEventListener('click',()=>castAbility(button.dataset.ability as 'q'|'w'|'e'|'r'));
 
-function buyItem(item:string){
-  const nearBase=distanceXZ(player.position,radiantSpawn)<22;
-  const data=item==='blade'?{cost:260,name:'Клинок',apply:()=>hero.stats.attackDamage+=12}
-    :item==='boots'?{cost:300,name:'Сапоги',apply:()=>hero.stats.moveSpeed+=.8}
-    :{cost:450,name:'Сердце',apply:()=>{hero.stats.maxHealth+=180;hero.stats.health+=180;}};
-  if(!nearBase){shopMessage.textContent='Магазин доступен у фонтана.';return;}
-  if(gold<data.cost){shopMessage.textContent='Недостаточно золота.';return;}
-  gold-=data.cost;data.apply();shopMessage.textContent='Куплено: '+data.name+'.';updateHud();
+function renderInventory(){
+  for(let i=0;i<inventorySlots.length;i++){
+    const slot=inventorySlots[i],id=inventory[i];
+    if(!id){slot.innerHTML='<span class="inventory-empty">'+(i+1)+'</span>';slot.disabled=true;slot.title='Пустой слот';slot.setAttribute('aria-label','Пустой слот инвентаря '+(i+1));continue;}
+    const item=getShopItem(id);slot.disabled=false;slot.innerHTML=item.iconSvg+'<span class="inventory-slot-key">'+(i+1)+'</span>';
+    slot.title=item.name+' — '+item.statLine;slot.setAttribute('aria-label',item.name);
+  }
+  inventoryCountLabel.textContent=inventory.length+'/'+INVENTORY_CAPACITY;
+  shopCapacity.textContent=inventory.length+'/'+INVENTORY_CAPACITY;
+  app.dataset.inventoryCount=String(inventory.length);app.dataset.gold=String(gold);
 }
-for(const button of document.querySelectorAll<HTMLButtonElement>('[data-item]'))button.addEventListener('click',()=>buyItem(button.dataset.item??''));
-document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());
+function renderShop(){
+  const atBase=distanceXZ(player.position,radiantSpawn)<BASE_SHOP_RADIUS;
+  const visibleItems=SHOP_ITEMS.filter(item=>activeShopCategory==='all'||item.category===activeShopCategory);
+  shopBalance.textContent=gold+' ЗОЛОТА';
+  shopCapacity.textContent=inventory.length+'/'+INVENTORY_CAPACITY;
+  shopStatus.textContent=atBase?'ФОНТАН: ПОКУПКИ ДОСТУПНЫ':'ПОКУПКА ДОСТУПНА У ФОНТАНА';
+  shopCatalog.innerHTML=visibleItems.map(item=>{
+    const full=inventory.length>=INVENTORY_CAPACITY,affordable=gold>=item.cost;
+    const disabled=!atBase||!affordable||full;
+    const reason=!atBase?'У ФОНТАНА':full?'ИНВЕНТАРЬ ПОЛОН':!affordable?'НЕ ХВАТАЕТ ЗОЛОТА':'КУПИТЬ';
+    return '<button class="shop-item-card" type="button" data-item="'+item.id+'" '+(disabled?'disabled':'')+' aria-label="Купить '+item.name+' за '+item.cost+' золота">'+
+      '<span class="shop-item-icon">'+item.iconSvg+'</span>'+
+      '<span class="shop-item-copy"><strong>'+item.name+'</strong><small>'+item.summary+'</small><em>'+item.statLine+'</em></span>'+
+      '<span class="shop-item-price"><b>'+item.cost+'</b><small>'+reason+'</small></span></button>';
+  }).join('');
+}
+function setShopOpen(open:boolean){
+  shopOpen=open;shopModal.hidden=!open;shopToggle.setAttribute('aria-expanded',String(open));
+  shopModal.setAttribute('aria-hidden',String(!open));
+  if(open)renderShop();
+}
+function toggleShop(){setShopOpen(!shopOpen);}
+function buyItem(itemId:ItemId){
+  const atBase=distanceXZ(player.position,radiantSpawn)<BASE_SHOP_RADIUS;
+  const result=purchaseShopItem({gold,items:inventory},itemId,atBase);
+  if(!result.ok){
+    shopMessage.textContent=result.reason==='not-at-base'?'ПОКУПКА ДОСТУПНА У ФОНТАНА':result.reason==='insufficient-gold'?'НЕДОСТАТОЧНО ЗОЛОТА':'ИНВЕНТАРЬ ПОЛОН';
+    renderShop();return;
+  }
+  gold=result.state.gold;inventory.splice(0,inventory.length,...result.state.items);
+  const bonuses=result.item.bonuses;
+  hero.stats.attackDamage+=bonuses.attackDamage??0;
+  hero.stats.moveSpeed+=bonuses.moveSpeed??0;
+  hero.stats.armor+=bonuses.armor??0;
+  const healthBonus=bonuses.maxHealth??0;hero.stats.maxHealth+=healthBonus;hero.stats.health=Math.min(hero.stats.maxHealth,hero.stats.health+healthBonus);
+  const manaBonus=bonuses.maxMana??0;maxMana+=manaBonus;heroMana=Math.min(maxMana,heroMana+manaBonus);
+  inventoryAttackSpeed+=bonuses.attackSpeed??0;
+  shopMessage.textContent='КУПЛЕНО: '+result.item.name;
+  setStatus('Куплено: '+result.item.name+'. '+result.item.statLine+'.',2.5);
+  renderInventory();renderShop();updateHud();
+}
+shopToggle.addEventListener('click',toggleShop);shopClose.addEventListener('click',()=>setShopOpen(false));
+shopModal.addEventListener('click',event=>{if((event.target as HTMLElement).closest('[data-shop-backdrop]'))setShopOpen(false);});
+shopCatalog.addEventListener('click',event=>{
+  const button=(event.target as HTMLElement).closest<HTMLButtonElement>('[data-item]');
+  if(button&&!button.disabled)buyItem(button.dataset.item as ItemId);
+});
+for(const button of document.querySelectorAll<HTMLButtonElement>('[data-shop-filter]')){
+  button.addEventListener('click',()=>{
+    activeShopCategory=button.dataset.shopFilter as ItemCategory|'all';
+    for(const filter of document.querySelectorAll('[data-shop-filter]'))filter.classList.toggle('is-active',filter===button);
+    renderShop();
+  });
+}
+document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());document.querySelector<HTMLButtonElement>('#restartMatch')?.addEventListener('click',()=>window.location.reload());
 
 function moveHero(dt:number){
   if(!isMoving||!hero.alive||gameOver)return;
@@ -833,6 +903,7 @@ function updateHud(){
   heroHpLabel.textContent=Math.ceil(hero.stats.health)+' / '+hero.stats.maxHealth;
   heroManaLabel.textContent=Math.floor(heroMana)+' / '+maxMana;
   heroLevelLabel.textContent='УРОВЕНЬ '+heroLevel;goldLabel.textContent=gold+' ЗОЛОТА';
+  app.dataset.gold=String(gold);if(shopOpen)shopBalance.textContent=gold+' ЗОЛОТА';
   scoreLabel.textContent='СЧЁТ '+heroKills+' : '+deaths;
   timerLabel.textContent=Math.floor(gameTime/60).toString().padStart(2,'0')+':'+Math.floor(gameTime%60).toString().padStart(2,'0');
   botHpLabel.textContent=enemyHero.alive?Math.ceil(enemyHero.stats.health)+' HP':'ВОЗРОЖДАЕТСЯ';
@@ -941,7 +1012,9 @@ function animate(){
     gameTime+=dt;waveTimer-=dt;heroMana=Math.min(maxMana,heroMana+5*dt);
     for(const key of ['q','w','e','r'] as const)cooldowns[key]=Math.max(0,cooldowns[key]-dt);
     moveSpeedBuff=Math.max(0,moveSpeedBuff-dt);attackSpeedBuff=Math.max(0,attackSpeedBuff-dt);
-    hero.stats.attackCooldown=attackSpeedBuff>0?heroBaseCooldown*.65:heroBaseCooldown;
+    hero.stats.attackCooldown=(heroBaseCooldown/(1+inventoryAttackSpeed))*(attackSpeedBuff>0?.65:1);
+    const previousGold=gold,income=accruePassiveGold(gold,dt,goldIncomeRemainder);gold=income.gold;goldIncomeRemainder=income.remainder;
+    if(gold>previousGold){app.dataset.gold=String(gold);if(shopOpen)renderShop();}
     if(waveTimer<=0){spawnWave();waveTimer+=30;}
     tickCombatant(hero,dt);
     updateCreeps(dt);
@@ -959,7 +1032,7 @@ function animate(){
       if(heroRespawn<=0){restoreHealth(hero);heroMana=maxMana;player.position.set(radiantSpawn.x,0,radiantSpawn.z);player.visible=true;setStatus('Герой возродился у фонтана.',3);}
     }
     updateCreepInstances();
-    waveLabel.textContent='ВОЛНА '+waveNumber+' · СЛЕДУЮЩАЯ ВОЛНА '+(waveNumber+1)+' ЧЕРЕЗ '+Math.ceil(waveTimer)+' СЕК';
+    waveLabel.textContent=waveNumber===0?'ПОДГОТОВКА · ПЕРВАЯ ВОЛНА ЧЕРЕЗ '+Math.ceil(waveTimer)+' СЕК':'ВОЛНА '+waveNumber+' · СЛЕДУЮЩАЯ ВОЛНА '+(waveNumber+1)+' ЧЕРЕЗ '+Math.ceil(waveTimer)+' СЕК';
     updateHudTimer(dt);updateMinimap(dt);
   }
   if(cameraLocked){
@@ -1017,6 +1090,8 @@ miniMap.addEventListener('pointerdown',event=>{
 });
 
 function startMatch(){
-  spawnWave();waveTimer=30;updateHud();drawMinimap();
+  waveTimer=30;renderInventory();renderShop();setShopOpen(true);updateHud();drawMinimap();
+  waveLabel.textContent='ПОДГОТОВКА · ПЕРВАЯ ВОЛНА ЧЕРЕЗ 30 СЕК';
+  app.dataset.gold=String(gold);app.dataset.inventoryCount='0';
 }
 startMatch();

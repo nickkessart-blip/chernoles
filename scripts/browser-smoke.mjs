@@ -19,6 +19,7 @@ try{
  assert.equal(healthOverlay.pointerEvents,'none','health overlay must not intercept game input');
  await page.locator('[data-ability="q"]').waitFor({state:'visible'});
  await page.locator('[data-item="blade"]').waitFor({state:'visible'});
+ await page.locator('#shopModal').waitFor({state:'visible'});
  const state=await page.evaluate(()=>({
   title:document.title,
   webgl2:Boolean(document.querySelector('#app > canvas:not(#world-health-overlay)')?.getContext('webgl2')),
@@ -33,7 +34,12 @@ try{
  assert.ok(state.minimap);
  await page.locator('#fpsCounter').waitFor({state:'visible'});
  await page.waitForFunction(()=>/\d+ FPS/.test(document.querySelector('#fpsCounter')?.textContent??''),null,{timeout:2500});
- await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('СЛЕДУЮЩАЯ ВОЛНА'),null,{timeout:1500});
+ await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('ПОДГОТОВКА'),null,{timeout:1500});
+ assert.match(await page.locator('#gold').textContent()??'',/600/);
+ await page.locator('[data-item="blade"]').click();
+ await page.waitForFunction(()=>document.querySelector('#gold')?.textContent?.includes('340'));
+ assert.equal(await page.locator('#app').getAttribute('data-inventory-count'),'1');
+ await page.locator('#shopClose').click();
  await page.keyboard.press('q');
  const startingPosition = await page.locator('#app').evaluate(el => ({
   x: Number(el.dataset.heroX), z: Number(el.dataset.heroZ)
@@ -81,7 +87,10 @@ try{
  await page.waitForFunction(()=>document.pointerLockElement===null);
  await page.keyboard.press('F1');
  assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true','F1 should restore hero follow');
- await page.locator('[data-item="blade"]').click(); await page.setViewportSize({width:1024,height:768});
+ await page.locator('#shopToggle').click();
+ assert.equal(await page.locator('[data-item="boots"]').isDisabled(),true,'shop purchases should be unavailable away from base');
+ await page.locator('#shopClose').click();
+ await page.setViewportSize({width:1024,height:768});
  await page.waitForFunction(()=>{const c=document.querySelector('#app > canvas:not(#world-health-overlay)');return c?.width===1024&&c?.height===768;});
  assert.deepEqual(pageErrors,[],'no uncaught page errors');
  console.log('Classic MOBA smoke passed: WebGL2, minimap focus/move, camera zoom/drag/follow, FPS telemetry, waves, abilities, shop, right-click, resize.');
