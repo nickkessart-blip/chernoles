@@ -22,7 +22,6 @@ const cameraOffset = new THREE.Vector3(0, 29, 24);
 const cameraFocus = new THREE.Vector3(0, 0, 0);
 const desiredCameraPosition = new THREE.Vector3();
 let cameraLocked = true;
-const edgePanPointer = { x: 0, y: 0, inside: false };
 camera.position.copy(cameraOffset);
 camera.lookAt(cameraFocus);
 
@@ -110,18 +109,14 @@ function updateGameCursor() {
 function requestGamePointerLock() {
   if (document.pointerLockElement === renderer.domElement) return;
   try {
-    const request = renderer.domElement.requestPointerLock();
-    if (request && typeof request.catch === 'function') {
-      void request.catch(() => {
-        edgePanPointer.locked = false;
-        gameCursor.hidden = true;
-        renderer.domElement.classList.remove('pointer-locked');
-      });
-    }
+    // The DOM typings currently expose a void return; failures are reported by
+    // the pointerlockerror event handled below.
+    renderer.domElement.requestPointerLock();
   } catch {
     // Browsers that deny pointer lock retain ordinary in-viewport edge-pan.
     edgePanPointer.locked = false;
     gameCursor.hidden = true;
+    renderer.domElement.classList.remove('pointer-locked');
   }
 }
 
