@@ -124,7 +124,7 @@ document.addEventListener('keydown',event=>{
 window.addEventListener('blur',()=>{cursor.inside=false;});
 window.addEventListener('mouseleave',()=>{if(!cursor.locked)cursor.inside=false;});
 
-const mat=(color:number,roughness=1)=>new THREE.MeshStandardMaterial({color,roughness});
+const mat=(color:number,roughness=1,metalness=0)=>new THREE.MeshStandardMaterial({color,roughness,metalness});
 scene.add(new THREE.HemisphereLight(0xb9cbbd,0x1c2a20,1.4));
 const sun=new THREE.DirectionalLight(0xffdfb2,1.35);sun.position.set(-25,40,25);scene.add(sun);
 const forestFill=new THREE.DirectionalLight(0x7f9b88,.24);forestFill.position.set(28,18,-30);scene.add(forestFill);
