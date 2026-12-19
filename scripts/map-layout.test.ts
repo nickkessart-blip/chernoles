@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { BRIDGES, buildLaneRibbon, FOREST_ZONES, JUNGLE_PATHS, LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, RIVER_PATH, TOWER_ANCHORS, isRiverBlocked, distanceToPolyline } from '../src/game/map-layout.ts';
+import { collectTreePositions } from '../src/game/map-scene.ts';
 
 test('the playable field is a 160 by 160 world-unit arena', () => {
   assert.equal(MAP_BOUNDS.maxX - MAP_BOUNDS.minX, 160);
@@ -67,4 +68,11 @@ test('lane ribbon builder returns valid triangle geometry', () => {
 test('lane ribbon builder rejects invalid input', () => {
   assert.throws(()=>buildLaneRibbon([{x:0,z:0}],2));
   assert.throws(()=>buildLaneRibbon([{x:0,z:0},{x:1,z:1}],0));
+});
+
+
+test('the forest blockout contains a readable number of individual tree instances', () => {
+  const trees=collectTreePositions();
+  assert.ok(trees.length >= 50, `expected at least 50 tree instances, received ${trees.length}`);
+  assert.ok(trees.every(tree => Number.isFinite(tree.x) && Number.isFinite(tree.z) && tree.r > 0));
 });
