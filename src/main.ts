@@ -460,7 +460,8 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
       { x: player.position.x, z: player.position.z },
       destination,
       PLAYFIELD_BOUNDS,
-      (x, z) => collides(x, z, heroRadius)
+      // Inflate obstacles by half a cell diagonal so segments between grid centers stay clear.
+      (x, z) => collides(x, z, heroRadius + Math.SQRT1_2 * 0.25)
     );
     routeIndex = 0;
     if (route.length) {
