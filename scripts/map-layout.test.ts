@@ -1,42 +1,70 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildLaneRibbon, LANES, MAP_BASES, MAP_BOUNDS, MAP_SCALE } from '../src/game/map-layout.ts';
+import { BRIDGES, buildLaneRibbon, FOREST_ZONES, JUNGLE_PATHS, LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, RIVER_PATH, TOWER_ANCHORS, isRiverBlocked, distanceToPolyline } from '../src/game/map-layout.ts';
 
 test('the playable field is a 160 by 160 world-unit arena', () => {
-  assert.equal(MAP_SCALE, 3.5);
   assert.equal(MAP_BOUNDS.maxX - MAP_BOUNDS.minX, 160);
   assert.equal(MAP_BOUNDS.maxZ - MAP_BOUNDS.minZ, 160);
 });
 
-test('three authored lanes connect the same opposing base anchors', () => {
+test('three lanes share the opposing bases and reach the perimeter', () => {
   assert.equal(LANES.length, 3);
   for (const lane of LANES) {
     assert.deepEqual(lane.points[0], MAP_BASES.southwest.position);
     assert.deepEqual(lane.points.at(-1), MAP_BASES.northeast.position);
-    assert.ok(lane.points.every((point) =>
-      point.x >= MAP_BOUNDS.minX && point.x <= MAP_BOUNDS.maxX &&
-      point.z >= MAP_BOUNDS.minZ && point.z <= MAP_BOUNDS.maxZ
-    ));
+    assert.ok(lane.points.every((point) => point.x >= MAP_BOUNDS.minX && point.x <= MAP_BOUNDS.maxX && point.z >= MAP_BOUNDS.minZ && point.z <= MAP_BOUNDS.maxZ));
+  }
+  assert.ok(LANES.find(lane=>lane.id==='north')!.points.some(point=>point.x<=-70||point.z<=-70));
+  assert.ok(LANES.find(lane=>lane.id==='south')!.points.some(point=>point.x>=70||point.z>=70));
+});
+
+test('the middle lane cuts across the center while side routes stay apart', () => {
+  const middle=LANES.find(lane=>lane.id==='middle')!;
+  assert.deepEqual(middle.points[3],{x:0,z:0});
+  assert.ok(distanceToPolyline({x:-74,z:-35},middle.points)>20);
+  assert.ok(distanceToPolyline({x:35,z:74},middle.points)>20);
+});
+
+test('each team has a connected forest path network and four neutral camps', () => {
+  assert.equal(JUNGLE_PATHS.length,8);
+  assert.equal(FOREST_ZONES.length,8);
+  assert.equal(NEUTRAL_CAMPS.filter(c=>c.team==='radiant').length,4);
+  assert.equal(NEUTRAL_CAMPS.filter(c=>c.team==='dire').length,4);
+  for(const camp of NEUTRAL_CAMPS)assert.ok(JUNGLE_PATHS.some(path=>path.team===camp.team&&distanceToPolyline(camp.position,path.points)<20));
+});
+
+test('the river splits territories and can only be crossed at bridges', () => {
+  assert.ok(distanceToPolyline({x:0,z:0},RIVER_PATH)<0.01);
+  assert.equal(isRiverBlocked({x:10,z:10}),true);
+  assert.equal(isRiverBlocked(BRIDGES[1]),false);
+  assert.equal(isRiverBlocked({x:10,z:10},1),true);
+  assert.equal(isRiverBlocked({x:0,z:0},1),false);
+});
+
+test('tower placement defines three defensive tiers for every lane and side', () => {
+  assert.equal(TOWER_ANCHORS.length,18);
+  for(const lane of LANES)for(const team of ['radiant','dire'] as const){
+    const towers=TOWER_ANCHORS.filter(t=>t.laneId===lane.id&&t.team===team);
+    assert.deepEqual(towers.map(t=>t.tier),[1,2,3]);
   }
 });
 
-test('lane centerlines remain distinct through the middle of the map', () => {
-  const middlePoints = LANES.map((lane) => lane.points[Math.floor(lane.points.length / 2)]);
-  const unique = new Set(middlePoints.map((point) => `${point.x},${point.z}`));
-  assert.equal(unique.size, 3);
+test('central objectives are set beside the river', () => {
+  assert.equal(OBJECTIVE_SITES.length,2);
+  assert.ok(OBJECTIVE_SITES.every(site=>Math.abs(site.position.x-site.position.z)<=5));
 });
 
 test('lane ribbon builder returns valid triangle geometry', () => {
-  for (const lane of LANES) {
-    const ribbon = buildLaneRibbon(lane.points, lane.width);
-    assert.equal(ribbon.positions.length, lane.points.length * 6);
-    assert.equal(ribbon.indices.length, (lane.points.length - 1) * 6);
+  for(const lane of LANES){
+    const ribbon=buildLaneRibbon(lane.points,lane.width);
+    assert.equal(ribbon.positions.length,lane.points.length*6);
+    assert.equal(ribbon.indices.length,(lane.points.length-1)*6);
     assert.ok([...ribbon.positions].every(Number.isFinite));
-    assert.ok([...ribbon.indices].every((index) => index < lane.points.length * 2));
+    assert.ok([...ribbon.indices].every(index=>index<lane.points.length*2));
   }
 });
 
 test('lane ribbon builder rejects invalid input', () => {
-  assert.throws(() => buildLaneRibbon([{ x: 0, z: 0 }], 2));
-  assert.throws(() => buildLaneRibbon([{ x: 0, z: 0 }, { x: 1, z: 1 }], 0));
+  assert.throws(()=>buildLaneRibbon([{x:0,z:0}],2));
+  assert.throws(()=>buildLaneRibbon([{x:0,z:0},{x:1,z:1}],0));
 });
