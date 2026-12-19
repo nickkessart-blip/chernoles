@@ -62,7 +62,7 @@ try{
  assert.ok(Number(await page.locator('#app').getAttribute('data-minimap-move-count'))>0,'right-click on minimap should issue a movement order');
  const zoomBefore=Number(await page.locator('#app').getAttribute('data-camera-zoom'));
  await page.mouse.move(700,430);await page.mouse.wheel(0,-120);
- await page.waitForFunction(value=>Number(document.querySelector('#app')?.dataset.cameraZoom)>value,zoomBefore,{timeout:1500});
+ await page.waitForFunction(value=>Number(document.querySelector('#app')?.dataset.cameraZoom)<value,zoomBefore,{timeout:1500});
  await page.mouse.move(700,430);await page.mouse.down({button:'middle'});await page.mouse.move(735,450,{steps:4});await page.mouse.up({button:'middle'});
  assert.ok(Number(await page.locator('#app').getAttribute('data-camera-drag-count'))>0,'middle mouse drag should pan the camera');
  const assetState = await page.evaluate(() => ({
