@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import {
   BRIDGES, FOREST_ZONES, LANES, MAP_BASES, NEUTRAL_CAMPS, RIVER_PATH,
   RIVER_BANK_WIDTH, RIVER_WIDTH, TOWER_ANCHORS, getPointOnPolyline,
+  getBaseAncientPosition, getBaseAncientTowerPositions, getBaseBarracksPositions,
   distanceToPolyline, type LaneId, type MapPoint, type TeamId
 } from './map-layout';
 
@@ -128,8 +130,72 @@ function createWindMaterial(time:{value:number}):THREE.MeshStandardMaterial{
   };
   material.customProgramCacheKey=()=> 'chernoles-forest-wind-v1';return material;
 }
-function addTrees(scene:THREE.Scene,colliders:MapCollider[],trees:Array<MapPoint&{r:number;scale:number}>,windTime:{value:number}):void{
+function createWindCloneMaterial(source:THREE.Material,time:{value:number}):THREE.Material{
+  const material=source.clone();
+  if(material instanceof THREE.MeshStandardMaterial){
+    material.onBeforeCompile=shader=>{
+      shader.uniforms.uForestTime=time;
+      shader.vertexShader=shader.vertexShader.replace('#include <common>','#include <common>\nuniform float uForestTime;');
+      shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',
+        '#include <begin_vertex>\n#ifdef USE_INSTANCING\nfloat treePhase=dot(instanceMatrix[3].xz,vec2(.13,.19));\n#else\nfloat treePhase=0.0;\n#endif\nfloat treeHeight=max(position.y,0.0)/8.0;\ntransformed.x+=sin(uForestTime*1.12+treePhase+position.y*.7)*.14*treeHeight;\ntransformed.z+=cos(uForestTime*.82+treePhase)*.07*treeHeight;');
+    };
+    material.customProgramCacheKey=()=> 'chernoles-kaykit-forest-wind-v1';
+  }
+  return material;
+}
+function addKayKitForest(scene:THREE.Scene,trees:Array<MapPoint&{r:number;scale:number}>,windTime:{value:number},fallback:THREE.Group):void{
   if(!trees.length)return;
+  const assetUrl=`${import.meta.env.BASE_URL}assets/kaykit-forest.glb`;
+  const loader=new GLTFLoader();
+  void loader.loadAsync(assetUrl).then(gltf=>{
+    const names=['Tree_1_A_Color1','Tree_1_C_Color1','Tree_3_A_Color1','Tree_3_C_Color1','Tree_4_A_Color1','Tree_4_C_Color1'];
+    const variants=names.map(name=>gltf.scene.getObjectByName(name)).filter((node):node is THREE.Object3D=>Boolean(node));
+    if(variants.length!==names.length)throw new Error('KayKit forest GLB is missing one or more expected tree models');
+    const imported=new THREE.Group();imported.name='kaykit-forest-instanced';
+    const dummy=new THREE.Object3D(),color=new THREE.Color();
+    for(let variantIndex=0;variantIndex<variants.length;variantIndex++){
+      const model=variants[variantIndex];model.updateMatrixWorld(true);
+      const meshes:THREE.Mesh[]=[];model.traverse(object=>{if((object as THREE.Mesh).isMesh)meshes.push(object as THREE.Mesh);});
+      if(!meshes.length)continue;
+      const indices=trees.map((_,index)=>index).filter(index=>index%variants.length===variantIndex);
+      for(const source of meshes){
+        const sourceBox=new THREE.Box3().setFromObject(source);
+        const height=Math.max(.1,sourceBox.max.y-sourceBox.min.y);
+        const centerX=(sourceBox.min.x+sourceBox.max.x)*.5,centerZ=(sourceBox.min.z+sourceBox.max.z)*.5;
+        const material=Array.isArray(source.material)
+          ?source.material.map(item=>createWindCloneMaterial(item,windTime))
+          :createWindCloneMaterial(source.material,windTime);
+        const instances=new THREE.InstancedMesh(source.geometry,material,indices.length);
+        instances.name=`kaykit-${model.name}`;
+        instances.castShadow=false;instances.receiveShadow=false;
+        const correction=new THREE.Matrix4().makeTranslation(-centerX,-sourceBox.min.y,-centerZ);
+        for(let localIndex=0;localIndex<indices.length;localIndex++){
+          const index=indices[localIndex],tree=trees[index];
+          const targetHeight=5.8*tree.scale;
+          const scale=targetHeight/height;
+          const yaw=(index*2.399963229728653)%Math.PI*2;
+          dummy.position.set(tree.x,0,tree.z);dummy.rotation.set(0,yaw,0);dummy.scale.setScalar(scale);dummy.updateMatrix();
+          const matrix=dummy.matrix.clone().multiply(correction).multiply(source.matrixWorld);
+          instances.setMatrixAt(localIndex,matrix);
+          color.setHSL(.28+((index%5)-2)*.008,.34,.82+((index%4)-1.5)*.035);
+          instances.setColorAt(localIndex,color);
+        }
+        instances.instanceMatrix.needsUpdate=true;
+        if(instances.instanceColor)instances.instanceColor.needsUpdate=true;
+        instances.computeBoundingSphere();imported.add(instances);
+      }
+    }
+    if(!imported.children.length)throw new Error('KayKit forest GLB contains no instancable tree meshes');
+    scene.add(imported);fallback.visible=false;
+    document.documentElement.dataset.forestAssets='loaded';
+  }).catch(error=>{
+    document.documentElement.dataset.forestAssets='fallback';
+    console.warn('CHERNOLES: KayKit forest model failed to load; using procedural trees.',error);
+  });
+}
+function addTrees(scene:THREE.Scene,colliders:MapCollider[],trees:Array<MapPoint&{r:number;scale:number}>,windTime:{value:number}):THREE.Group{
+  const fallback=new THREE.Group();fallback.name='forest-procedural-fallback';
+  if(!trees.length){scene.add(fallback);return fallback;}
   const trunks=new THREE.InstancedMesh(new THREE.CylinderGeometry(.19,.31,2.4,6),mat(0x4d3929),trees.length);
   const canopyMaterial=createWindMaterial(windTime);
   const crowns=new THREE.InstancedMesh(new THREE.ConeGeometry(1.48,3.8,6),canopyMaterial,trees.length);
@@ -146,7 +212,9 @@ function addTrees(scene:THREE.Scene,colliders:MapCollider[],trees:Array<MapPoint
     tone.setHSL(.29+(i%4)*.014,.4,.21+(i%3)*.02);upper.setColorAt(i,tone);
     colliders.push({x:tree.x,z:tree.z,r:tree.r});
   }
-  for(const mesh of [trunks,crowns,upper]){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();scene.add(mesh);}
+  for(const mesh of [trunks,crowns,upper]){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();fallback.add(mesh);}
+  scene.add(fallback);
+  return fallback;
 }
 function addForestFloorDetails(scene:THREE.Scene):void{
   const random=seeded(0x29f113),positions:MapPoint[]=[];
@@ -266,22 +334,15 @@ function createBuilding(scene:THREE.Scene,data:{id:string;team:TeamId;kind:Struc
     attackDamage:data.kind==='tower'||data.kind==='ancient-tower'?26:0,attackCooldown:1.15,attackTimer:.3,alive:true,mesh:group};
 }
 function addFortress(scene:THREE.Scene,team:TeamId,buildings:StructureState[],colliders:MapCollider[]):void{
-  const base=MAP_BASES[team==='radiant'?'southwest':'northeast'].position,inward=team==='radiant'?{x:1,z:-1}:{x:-1,z:1};
-  for(let i=0;i<2;i++){
-    const side=i===0?-1:1,pos={x:base.x+inward.x*(8+i*3)+side*3.7,z:base.z+inward.z*(8+i*3)+side*3.7};
-    buildings.push(createBuilding(scene,{id:team+'-ancient-tower-'+i,team,kind:'ancient-tower',position:pos},colliders));
+  const base=MAP_BASES[team==='radiant'?'southwest':'northeast'].position;
+  getBaseAncientTowerPositions(team).forEach((position,index)=>{
+    buildings.push(createBuilding(scene,{id:team+'-ancient-tower-'+index,team,kind:'ancient-tower',position},colliders));
+  });
+  const baseProgress=team==='radiant'?.06:.94;
+  for(const barracks of getBaseBarracksPositions(team)){
+    buildings.push(createBuilding(scene,{id:team+'-'+barracks.laneId+'-barracks-'+(barracks.side<0?0:1),team,kind:'barracks',laneId:barracks.laneId,tier:0,progress:baseProgress,position:barracks.position},colliders));
   }
-  for(const lane of LANES){
-    const t=team==='radiant'?.06:.94,pos=getPointOnPolyline(lane.points,t);
-    const a=lane.points[Math.max(0,Math.floor(t*(lane.points.length-1)))],b=lane.points[Math.min(lane.points.length-1,Math.floor(t*(lane.points.length-1))+1)];
-    const length=Math.hypot(b.x-a.x,b.z-a.z)||1,normal={x:-(b.z-a.z)/length,z:(b.x-a.x)/length};
-    for(let i=0;i<2;i++){
-      const side=i===0?-1:1;
-      buildings.push(createBuilding(scene,{id:team+'-'+lane.id+'-barracks-'+i,team,kind:'barracks',laneId:lane.id,tier:0,progress:t,
-        position:{x:pos.x+normal.x*side*3.2,z:pos.z+normal.z*side*3.2}},colliders));
-    }
-  }
-  buildings.push(createBuilding(scene,{id:team+'-ancient',team,kind:'ancient',position:{x:base.x-inward.x*3.2,z:base.z-inward.z*3.2}},colliders));
+  buildings.push(createBuilding(scene,{id:team+'-ancient',team,kind:'ancient',position:getBaseAncientPosition(team)},colliders));
   const fountain=new THREE.Mesh(new THREE.CylinderGeometry(5.5,6.6,.25,12),mat(team==='radiant'?0x566e4b:0x684940));
   fountain.position.set(base.x,.12,base.z);scene.add(fountain);
   addLantern(scene,{x:base.x+5,z:base.z-4},team==='radiant'?0xb4d18c:0xd98673);
@@ -304,7 +365,9 @@ export function buildClassicMap(scene:THREE.Scene):BuiltMapScene{
     const road=ribbon(lane.points,lane.width,.045,roadMat);road.name='lane-'+lane.id;scene.add(road);
   }
   BRIDGES.forEach((p,index)=>addBridge(scene,p,index));
-  const trees=collectTreePositions(),windTime={value:0};addTrees(scene,colliders,trees,windTime);
+  const trees=collectTreePositions(),windTime={value:0};
+  const fallbackForest=addTrees(scene,colliders,trees,windTime);
+  addKayKitForest(scene,trees,windTime,fallbackForest);
   addForestFloorDetails(scene);NEUTRAL_CAMPS.forEach((camp,index)=>addCampLandmark(scene,camp.position,index));
   for(const anchor of TOWER_ANCHORS)buildings.push(createBuilding(scene,{id:anchor.id,team:anchor.team,kind:'tower',laneId:anchor.laneId,tier:anchor.tier,progress:anchor.progress,position:anchor.position},colliders));
   addFortress(scene,'radiant',buildings,colliders);addFortress(scene,'dire',buildings,colliders);
