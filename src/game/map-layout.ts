@@ -123,12 +123,8 @@ export const TOWER_ANCHORS:readonly TowerAnchor[]=LANES.flatMap((lane)=>[
   {id:lane.id+'-dire-t2',laneId:lane.id,team:'dire' as const,tier:2 as const,progress:0.70,position:towerPosition(lane,0.70,'dire')},
   {id:lane.id+'-dire-t3',laneId:lane.id,team:'dire' as const,tier:3 as const,progress:0.85,position:towerPosition(lane,0.85,'dire')}
 ]);
-export function isRiverBlocked(point:MapPoint,radius=0):boolean {
-  const nearWater=distanceToPolyline(point,RIVER_PATH)<RIVER_WIDTH*0.5+radius;
-  if(!nearWater)return false;
-  const bridgeClearance=BRIDGE_WIDTH*0.5+radius+1.4;
-  return !BRIDGES.some((bridge)=>Math.hypot(point.x-bridge.x,point.z-bridge.z)<=bridgeClearance);
-}
+/** The river is shallow and traversable; bridge meshes are landmarks, not hard movement gates. */
+export function isRiverBlocked(_point:MapPoint,_radius=0):boolean { return false; }
 export function buildLaneRibbon(points:readonly MapPoint[],width:number,y=-0.035):{positions:Float32Array;indices:Uint16Array} {
   if(points.length<2)throw new Error('A lane ribbon needs at least two points');
   if(!(width>0))throw new Error('A lane ribbon width must be positive');
