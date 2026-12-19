@@ -32,6 +32,17 @@ jobs:
         run: npm run build
       - name: Install Chromium for browser smoke test
         run: npx playwright install --with-deps chromium
+      - name: Start preview server
+        run: |
+          npm run preview -- --host 127.0.0.1 --port 4173 > /tmp/chernoles-preview.log 2>&1 &
+          for attempt in $(seq 1 30); do
+            if curl --fail --silent http://127.0.0.1:4173/ > /dev/null; then
+              exit 0
+            fi
+            sleep 1
+          done
+          cat /tmp/chernoles-preview.log
+          exit 1
       - name: Browser smoke test
         run: npm run test:smoke
       - name: Upload Pages artifact
