@@ -2,6 +2,7 @@
 *{box-sizing:border-box}
 html,body,#app{margin:0;width:100%;height:100%;overflow:hidden;background:#11170f;color:#e5dfd0;font-family:Roboto,Arial,sans-serif}
 canvas{display:block;width:100%;height:100%}
+canvas.world-health-overlay{position:fixed;inset:0;z-index:2;width:100%;height:100%;pointer-events:none;display:block}
 .topbar{position:fixed;z-index:5;top:0;left:0;right:0;height:54px;display:flex;align-items:center;justify-content:space-between;gap:14px;padding:0 20px;background:linear-gradient(180deg,rgba(8,12,8,.95),rgba(8,12,8,.72));border-bottom:1px solid #6d704e55}
 .brand{font-family:Marcellus,serif;font-size:21px;letter-spacing:3px;color:#d4c6a2;white-space:nowrap}
 .brand span{font:9px Roboto,sans-serif;letter-spacing:1.5px;color:#868d76;margin-left:10px}

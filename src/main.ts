@@ -7,9 +7,15 @@ import { buildClassicMap, type StructureState } from './game/map-scene';
 import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
 interface CreepUnit {
   team:TeamId;laneId:LaneId;role:CreepRole;slot:number;progress:number;x:number;z:number;
-  health:number;damage:number;range:number;cooldown:number;attackTimer:number;speed:number;
+  health:number;maxHealth:number;damage:number;range:number;cooldown:number;attackTimer:number;attackAnimation:number;speed:number;
   bounty:number;experience:number;active:boolean;
 }
+type ProjectileTarget =
+  | {kind:'creep';unit:CreepUnit}
+  | {kind:'hero';team:TeamId}
+  | {kind:'building';building:StructureState};
+interface Projectile { team:TeamId;target:ProjectileTarget;damage:number;speed:number;mesh:THREE.Mesh; }
+interface HitEffect { mesh:THREE.Mesh;material:THREE.MeshBasicMaterial;remaining:number;duration:number; }
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const scene=new THREE.Scene();
 scene.background=new THREE.Color(0x536047);
@@ -50,6 +56,20 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio,1));
 renderer.setSize(window.innerWidth,window.innerHeight);
 renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;
 app.prepend(renderer.domElement);
+const worldHealthOverlay=document.createElement('canvas');
+worldHealthOverlay.id='world-health-overlay';
+worldHealthOverlay.className='world-health-overlay';
+worldHealthOverlay.setAttribute('aria-hidden','true');
+app.append(worldHealthOverlay);
+const worldHealthContext=worldHealthOverlay.getContext('2d');
+function resizeWorldHealthOverlay(){
+  if(!worldHealthContext)return;
+  const width=renderer.domElement.width||window.innerWidth;
+  const height=renderer.domElement.height||window.innerHeight;
+  if(worldHealthOverlay.width!==width)worldHealthOverlay.width=width;
+  if(worldHealthOverlay.height!==height)worldHealthOverlay.height=height;
+}
+resizeWorldHealthOverlay();
 renderer.domElement.addEventListener('contextmenu',event=>event.preventDefault());
 
 const hint=document.querySelector<HTMLDivElement>('#hint')!;
@@ -129,12 +149,14 @@ const bot=new THREE.Group();bot.name='dire-bot-hero';
 const botBodyMat=new THREE.MeshStandardMaterial({color:0x75463b,roughness:.9,emissive:0x000000});
 const botBody=new THREE.Mesh(new THREE.CapsuleGeometry(.5,.9,3,6),botBodyMat);botBody.position.y=.95;bot.add(botBody);
 const botHead=new THREE.Mesh(new THREE.SphereGeometry(.39,8,7),mat(0x282522));botHead.position.set(0,1.8,.05);bot.add(botHead);
+const botWeapon=new THREE.Mesh(new THREE.BoxGeometry(.16,1.2,.22),mat(0x9a6a55));botWeapon.position.set(-.56,1.12,0);botWeapon.rotation.z=.35;bot.add(botWeapon);
 const botRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,28),new THREE.MeshBasicMaterial({color:0xd08b72,side:THREE.DoubleSide}));
 botRing.rotation.x=-Math.PI/2;botRing.position.y=.035;bot.add(botRing);
 bot.position.set(direSpawn.x,0,direSpawn.z);scene.add(bot);
 
 const hero=createCombatant({maxHealth:1000,health:1000,attackDamage:58,attackRange:3.4,attackCooldown:.92,moveSpeed:5.4,armor:6});
 const enemyHero=createCombatant({maxHealth:900,health:900,attackDamage:42,attackRange:3.25,attackCooldown:1.2,moveSpeed:3.5,armor:5});
+let playerAttackAnimation=0,botAttackAnimation=0;
 let heroMana=300,maxMana=300,heroXp=0,heroLevel=1,gold=600,heroKills=0,deaths=0;
 let moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97;
 let attackOrderActive=false;
@@ -158,6 +180,14 @@ for(const team of ['radiant','dire'] as const){
 }
 const creepSlots:Record<TeamId,Array<CreepUnit|null>>={radiant:Array(MAX_CREEPS).fill(null),dire:Array(MAX_CREEPS).fill(null)};
 const creeps:CreepUnit[]=[];
+const projectiles:Projectile[]=[];
+const hitEffects:HitEffect[]=[];
+const projectileGeometry=new THREE.SphereGeometry(.15,7,5);
+const projectileMaterials:Record<TeamId,THREE.MeshBasicMaterial>={
+  radiant:new THREE.MeshBasicMaterial({color:0xd5e9a1}),
+  dire:new THREE.MeshBasicMaterial({color:0xe5a08a})
+};
+const hitEffectGeometry=new THREE.SphereGeometry(.22,7,5);
 const dummy=new THREE.Object3D();
 const laneLengths=new Map<LaneId,number>();
 for(const lane of LANES){
@@ -274,9 +304,11 @@ function finishMatch(winner:TeamId){
   const title=gameOverPanel.querySelector<HTMLElement>('#gameOverTitle');
   if(title)title.textContent=winner==='radiant'?'ПОБЕДА':'ПОРАЖЕНИЕ';
 }
-function damageBuilding(building:StructureState,damage:number,award=true){
+function damageBuilding(building:StructureState,damage:number,award=true,sourceTeam:TeamId='radiant'){
   if(!building.alive||!isStructureVulnerable(building,buildings))return;
+  const previousHealth=building.health;
   building.health=Math.max(0,building.health-damage);
+  if(previousHealth>building.health)spawnHitEffect({x:building.position.x,y:building.kind==='ancient'?4.2:2.8,z:building.position.z},sourceTeam);
   if(building.health===0){
     building.alive=false;building.mesh.visible=false;
     if(award&&building.team==='dire'){gold+=building.kind==='tower'?180:building.kind==='barracks'?220:300;awardXp(150);}
@@ -294,8 +326,103 @@ function deactivateCreep(unit:CreepUnit,killer:TeamId,heroLastHit=false){
 }
 function damageCreep(unit:CreepUnit,damage:number,killer:TeamId,heroLastHit=false){
   if(!unit.active)return;
+  const previousHealth=unit.health;
   unit.health=Math.max(0,unit.health-damage);
+  if(previousHealth>unit.health)spawnHitEffect({x:unit.x,y:1.05,z:unit.z},killer);
   if(unit.health===0)deactivateCreep(unit,killer,heroLastHit);
+}
+function spawnHitEffect(position:{x:number;y?:number;z:number},sourceTeam:TeamId){
+  const material=new THREE.MeshBasicMaterial({
+    color:sourceTeam==='radiant'?0xd4e99b:0xe69b82,
+    transparent:true,opacity:.9,depthWrite:false
+  });
+  const mesh=new THREE.Mesh(hitEffectGeometry,material);
+  mesh.position.set(position.x,position.y??1.1,position.z);
+  mesh.scale.setScalar(.45);
+  scene.add(mesh);
+  hitEffects.push({mesh,material,remaining:.24,duration:.24});
+}
+function updateHitEffects(dt:number){
+  for(let i=hitEffects.length-1;i>=0;i--){
+    const effect=hitEffects[i];
+    effect.remaining=Math.max(0,effect.remaining-dt);
+    const progress=1-effect.remaining/effect.duration;
+    effect.mesh.scale.setScalar(.45+progress*1.55);
+    effect.material.opacity=(1-progress)*.9;
+    if(effect.remaining===0){
+      scene.remove(effect.mesh);
+      effect.material.dispose();
+      hitEffects.splice(i,1);
+    }
+  }
+}
+function projectileTargetPosition(target:ProjectileTarget):THREE.Vector3|undefined{
+  if(target.kind==='creep'){
+    if(!target.unit.active)return;
+    return new THREE.Vector3(target.unit.x,1.02,target.unit.z);
+  }
+  if(target.kind==='hero'){
+    const unit=target.team==='radiant'?hero:enemyHero;
+    const position=target.team==='radiant'?player.position:bot.position;
+    if(!unit.alive)return;
+    return new THREE.Vector3(position.x,1.25,position.z);
+  }
+  if(!target.building.alive)return;
+  const y=target.building.kind==='ancient'?4.2:target.building.kind==='barracks'?2.5:3.5;
+  return new THREE.Vector3(target.building.position.x,y,target.building.position.z);
+}
+function spawnProjectile(team:TeamId,origin:{x:number;y?:number;z:number},target:ProjectileTarget,damage:number,speed=22){
+  const mesh=new THREE.Mesh(projectileGeometry,projectileMaterials[team]);
+  mesh.position.set(origin.x,origin.y??1.1,origin.z);
+  mesh.scale.setScalar(team==='radiant'?1:.94);
+  scene.add(mesh);
+  projectiles.push({team,target,damage,speed,mesh});
+}
+function damageHero(targetTeam:TeamId,rawDamage:number,sourceTeam:TeamId){
+  const target=targetTeam==='radiant'?hero:enemyHero;
+  const position=targetTeam==='radiant'?player.position:bot.position;
+  const dealt=dealPhysicalDamage(target,rawDamage);
+  if(dealt>0)spawnHitEffect({x:position.x,y:1.7,z:position.z},sourceTeam);
+  if(!target.alive){
+    if(targetTeam==='radiant'){
+      heroRespawn=10;deaths++;isMoving=false;attackOrderActive=false;player.visible=false;
+    }else{
+      botRespawn=18;bot.visible=false;
+    }
+  }
+  return dealt;
+}
+function updateProjectiles(dt:number){
+  for(let i=projectiles.length-1;i>=0;i--){
+    const projectile=projectiles[i];
+    const target=projectileTargetPosition(projectile.target);
+    if(!target){
+      scene.remove(projectile.mesh);
+      projectiles.splice(i,1);
+      continue;
+    }
+    const direction=target.clone().sub(projectile.mesh.position);
+    const distance=direction.length();
+    const impactRadius=projectile.target.kind==='building'?1.5:projectile.target.kind==='creep'?.55:.75;
+    if(distance<=projectile.speed*dt+impactRadius){
+      projectile.mesh.position.copy(target);
+      if(projectile.target.kind==='creep'){
+        damageCreep(projectile.target.unit,projectile.damage,projectile.team);
+      }else if(projectile.target.kind==='hero'){
+        damageHero(projectile.target.team,projectile.damage,projectile.team);
+      }else{
+        damageBuilding(projectile.target.building,projectile.damage,projectile.team==='radiant',projectile.team);
+      }
+      scene.remove(projectile.mesh);
+      projectiles.splice(i,1);
+      continue;
+    }
+    if(distance>0){
+      direction.multiplyScalar(1/distance);
+      projectile.mesh.position.addScaledVector(direction,projectile.speed*dt);
+      projectile.mesh.lookAt(target);
+    }
+  }
 }
 function spawnCreep(team:TeamId,laneId:LaneId,role:CreepRole,index:number,progress:number){
   const slot=creepSlots[team].findIndex(v=>v===null);if(slot<0)return;
@@ -305,8 +432,8 @@ function spawnCreep(team:TeamId,laneId:LaneId,role:CreepRole,index:number,progre
       ?{health:180,damage:24,range:8,cooldown:1.45,bounty:48,experience:69,speed:2.1}
       :{health:700,damage:34,range:7,cooldown:2.2,bounty:66,experience:88,speed:1.85};
   const lane=LANES.find(l=>l.id===laneId)!,pos=getPointOnPolyline(lane.points,progress);
-  const unit:CreepUnit={team,laneId,role,slot,progress,x:pos.x,z:pos.z,health:stats.health,damage:stats.damage,range:stats.range,
-    cooldown:stats.cooldown,attackTimer:.2+index*.16,speed:stats.speed,bounty:stats.bounty,experience:stats.experience,active:true};
+  const unit:CreepUnit={team,laneId,role,slot,progress,x:pos.x,z:pos.z,health:stats.health,maxHealth:stats.health,damage:stats.damage,range:stats.range,
+    cooldown:stats.cooldown,attackTimer:.2+index*.16,attackAnimation:0,speed:stats.speed,bounty:stats.bounty,experience:stats.experience,active:true};
   creepSlots[team][slot]=unit;creeps.push(unit);
 }
 function spawnWave(){
@@ -335,9 +462,18 @@ function updateCreeps(dt:number){
   for(const unit of creeps){
     if(!unit.active)continue;
     unit.attackTimer=Math.max(0,unit.attackTimer-dt);
+    unit.attackAnimation=Math.max(0,unit.attackAnimation-dt);
     const enemyCreep=nextEnemyCreep(unit);
     if(enemyCreep){
-      if(unit.attackTimer<=0){damageCreep(enemyCreep,unit.damage,unit.team);unit.attackTimer=unit.cooldown;}
+      if(unit.attackTimer<=0){
+        if(unit.role==='ranged'||unit.role==='siege'){
+          spawnProjectile(unit.team,{x:unit.x,y:1.12,z:unit.z},{kind:'creep',unit:enemyCreep},unit.damage,18);
+        }else{
+          unit.attackAnimation=.2;
+          damageCreep(enemyCreep,unit.damage,unit.team);
+        }
+        unit.attackTimer=unit.cooldown;
+      }
       continue;
     }
     const targetBuilding=laneBuildingTarget(unit.team,unit.laneId);
@@ -346,7 +482,16 @@ function updateCreeps(dt:number){
     const buildingRadius=targetBuilding.kind==='ancient'?5.2:targetBuilding.kind==='barracks'?3.2:targetBuilding.kind==='ancient-tower'?1.9:1.55;
     const attackDistance=unit.range+buildingRadius+.6;
     if(d<=attackDistance){
-      if(unit.attackTimer<=0){damageBuilding(targetBuilding,getCreepBuildingDamage(unit.role,unit.damage),false);unit.attackTimer=unit.cooldown;}
+      if(unit.attackTimer<=0){
+        const buildingDamage=getCreepBuildingDamage(unit.role,unit.damage);
+        if(unit.role==='melee'){
+          unit.attackAnimation=.2;
+          damageBuilding(targetBuilding,buildingDamage,false,unit.team);
+        }else{
+          spawnProjectile(unit.team,{x:unit.x,y:1.12,z:unit.z},{kind:'building',building:targetBuilding},buildingDamage,16);
+        }
+        unit.attackTimer=unit.cooldown;
+      }
       continue;
     }
     if(typeof targetBuilding.progress==='number'){
@@ -387,15 +532,19 @@ function updateTowers(dt:number){
       if(!creep.active||creep.team===building.team)continue;
       const d=distanceXZ(building.position,creep);if(d<best){best=d;targetCreep=creep;}
     }
-    if(targetCreep){damageCreep(targetCreep,building.attackDamage,building.team);building.attackTimer=building.attackCooldown;continue;}
-    const targetHero=building.team==='radiant'?enemyHero:hero;
-    const targetPos=building.team==='radiant'?bot.position:player.position;
+    if(targetCreep){
+      const launchHeight=building.kind==='ancient-tower'?4.3:3.55;
+      spawnProjectile(building.team,{x:building.position.x,y:launchHeight,z:building.position.z},{kind:'creep',unit:targetCreep},building.attackDamage,25);
+      building.attackTimer=building.attackCooldown;
+      continue;
+    }
+    const targetHeroTeam=enemyTeam(building.team);
+    const targetHero=targetHeroTeam==='radiant'?hero:enemyHero;
+    const targetPos=targetHeroTeam==='radiant'?player.position:bot.position;
     if(targetHero.alive&&distanceXZ(building.position,targetPos)<=building.attackRange){
-      dealPhysicalDamage(targetHero,building.attackDamage);building.attackTimer=building.attackCooldown;
-      if(!targetHero.alive){
-        if(targetHero===hero){heroRespawn=10;deaths++;isMoving=false;attackOrderActive=false;player.visible=false;}
-        else{botRespawn=18;bot.visible=false;}
-      }
+      const launchHeight=building.kind==='ancient-tower'?4.3:3.55;
+      spawnProjectile(building.team,{x:building.position.x,y:launchHeight,z:building.position.z},{kind:'hero',team:targetHeroTeam},building.attackDamage,25);
+      building.attackTimer=building.attackCooldown;
     }
   }
 }
@@ -414,8 +563,8 @@ function updateBot(dt:number){
       if(!isRiverBlocked({x:nx,z:nz},botRadius)){bot.position.x=nx;bot.position.z=nz;}
       bot.rotation.y=Math.atan2(dx,dz);
     }else if(enemyHero.attackTimer<=0){
-      beginAttack(enemyHero);dealPhysicalDamage(hero,enemyHero.stats.attackDamage);
-      if(!hero.alive){heroRespawn=10;deaths++;isMoving=false;attackOrderActive=false;player.visible=false;}
+      beginAttack(enemyHero);botAttackAnimation=.24;
+      damageHero('radiant',enemyHero.stats.attackDamage,'dire');
     }
   }else{
     const length=laneLengths.get('middle')??190;
@@ -442,14 +591,14 @@ function targetInRange():{kind:'creep';unit:CreepUnit}|{kind:'hero'}|{kind:'buil
 function hitTarget(target:NonNullable<ReturnType<typeof targetInRange>>){
   if(target.kind==='creep')damageCreep(target.unit,hero.stats.attackDamage,'radiant',true);
   else if(target.kind==='hero'){
-    dealPhysicalDamage(enemyHero,hero.stats.attackDamage);
-    if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);botRespawn=18;bot.visible=false;setStatus('Вражеский герой повержен. +300 золота.',4);}
-  }else damageBuilding(target.building,hero.stats.attackDamage,true);
+    damageHero('dire',hero.stats.attackDamage,'radiant');
+    if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);setStatus('Вражеский герой повержен. +300 золота.',4);}
+  }else damageBuilding(target.building,hero.stats.attackDamage,true,'radiant');
 }
 function heroAttack(){
   if(!attackOrderActive||!hero.alive||gameOver||hero.attackTimer>0)return;
   const target=targetInRange();if(!target)return;
-  beginAttack(hero);hitTarget(target);
+  beginAttack(hero);playerAttackAnimation=.24;hitTarget(target);
 }
 function castAbility(key:'q'|'w'|'e'|'r'){
   if(!hero.alive||gameOver)return;
@@ -457,7 +606,9 @@ function castAbility(key:'q'|'w'|'e'|'r'){
   if(cooldowns[key]>0||heroMana<cost){setStatus('Недостаточно маны или способность ещё перезаряжается.',2);return;}
   heroMana-=cost;cooldowns[key]=skillInfo[key].cooldown;
   if(key==='w'){
+    const previousHealth=hero.stats.health;
     hero.stats.health=Math.min(hero.stats.maxHealth,hero.stats.health+240);
+    if(hero.stats.health>previousHealth)spawnHitEffect({x:player.position.x,y:1.7,z:player.position.z},'radiant');
     setStatus('Живица восстановила здоровье.',2);return;
   }
   if(key==='e'){moveSpeedBuff=5;attackSpeedBuff=5;setStatus('Быстрый шаг: скорость и атака усилены на 5 секунд.',2);return;}
@@ -465,8 +616,8 @@ function castAbility(key:'q'|'w'|'e'|'r'){
   let hits=0;
   for(const creep of creeps)if(creep.active&&creep.team==='dire'&&distanceXZ(player.position,creep)<=radius){damageCreep(creep,damage,'radiant',true);hits++;}
   if(enemyHero.alive&&distanceXZ(player.position,bot.position)<=radius){
-    dealPhysicalDamage(enemyHero,damage);
-    if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);botRespawn=18;bot.visible=false;}
+    damageHero('dire',damage,'radiant');
+    if(!enemyHero.alive){heroKills++;gold+=300;awardXp(300);setStatus('Вражеский герой повержен. +300 золота.',4);}
     hits++;
   }
   for(const building of buildings)if(building.team==='dire'&&isStructureVulnerable(building,buildings)&&distanceXZ(player.position,building.position)<=radius){damageBuilding(building,damage,true);hits++;}
@@ -555,10 +706,65 @@ function updateCreepInstances(){
       const c=creepSlots[team][i];
       if(c?.active){
         dummy.position.set(c.x,.62,c.z);const s=c.role==='siege'?1.18:c.role==='ranged'?.92:.78;
-        dummy.scale.set(s,s,s);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
+        const pulse=c.attackAnimation>0?1+Math.sin((c.attackAnimation/.2)*Math.PI)*.13:1;
+        dummy.scale.set(s*pulse,s*pulse,s*pulse);dummy.rotation.set(0,team==='radiant'?0:Math.PI,0);dummy.updateMatrix();mesh.setMatrixAt(i,dummy.matrix);
       }else mesh.setMatrixAt(i,zeroMatrix);
     }
     mesh.instanceMatrix.needsUpdate=true;
+  }
+}
+function updateHeroAttackAnimations(dt:number){
+  playerAttackAnimation=Math.max(0,playerAttackAnimation-dt);
+  botAttackAnimation=Math.max(0,botAttackAnimation-dt);
+  const playerSwing=playerAttackAnimation>0?Math.sin((1-playerAttackAnimation/.24)*Math.PI):0;
+  const botSwing=botAttackAnimation>0?Math.sin((1-botAttackAnimation/.24)*Math.PI):0;
+  playerWeapon.rotation.z=-.35-playerSwing*.95;
+  botWeapon.rotation.z=.35+botSwing*.9;
+}
+function projectWorldPoint(x:number,y:number,z:number):{x:number;y:number}|undefined{
+  const point=new THREE.Vector3(x,y,z).project(camera);
+  if(point.z< -1||point.z>1||point.x< -1.05||point.x>1.05||point.y< -1.05||point.y>1.05)return;
+  return {x:(point.x*.5+.5)*window.innerWidth,y:(-.5*point.y+.5)*window.innerHeight};
+}
+function drawWorldHealthBar(position:{x:number;y:number},health:number,maxHealth:number,team:TeamId,width:number){
+  if(!worldHealthContext||maxHealth<=0)return;
+  const ratio=THREE.MathUtils.clamp(health/maxHealth,0,1);
+  const height=5,left=Math.round(position.x-width/2),top=Math.round(position.y-height/2);
+  worldHealthContext.fillStyle='rgba(7,10,7,.9)';
+  worldHealthContext.fillRect(left-1,top-1,width+2,height+2);
+  worldHealthContext.fillStyle='#30372b';
+  worldHealthContext.fillRect(left,top,width,height);
+  worldHealthContext.fillStyle=ratio<.25?'#d56858':team==='radiant'?'#a9ca7e':'#d18a73';
+  worldHealthContext.fillRect(left,top,width*ratio,height);
+  worldHealthContext.strokeStyle='rgba(235,224,190,.9)';
+  worldHealthContext.lineWidth=1;
+  worldHealthContext.strokeRect(left-.5,top-.5,width+1,height+1);
+}
+function updateWorldHealthOverlay(){
+  if(!worldHealthContext)return;
+  resizeWorldHealthOverlay();
+  const scaleX=worldHealthOverlay.width/window.innerWidth,scaleY=worldHealthOverlay.height/window.innerHeight;
+  worldHealthContext.setTransform(scaleX,0,0,scaleY,0,0);
+  worldHealthContext.clearRect(0,0,window.innerWidth,window.innerHeight);
+  camera.updateMatrixWorld();
+  if(hero.alive&&player.visible){
+    const p=projectWorldPoint(player.position.x,2.55,player.position.z);
+    if(p)drawWorldHealthBar(p,hero.stats.health,hero.stats.maxHealth,'radiant',48);
+  }
+  if(enemyHero.alive&&bot.visible){
+    const p=projectWorldPoint(bot.position.x,2.6,bot.position.z);
+    if(p)drawWorldHealthBar(p,enemyHero.stats.health,enemyHero.stats.maxHealth,'dire',48);
+  }
+  for(const creep of creeps){
+    if(!creep.active||creep.health>=creep.maxHealth)continue;
+    const p=projectWorldPoint(creep.x,creep.role==='siege'?2.25:1.72,creep.z);
+    if(p)drawWorldHealthBar(p,creep.health,creep.maxHealth,creep.team,creep.role==='siege'?36:30);
+  }
+  for(const building of buildings){
+    if(!building.alive||building.health>=building.maxHealth)continue;
+    const y=building.kind==='ancient'?7.5:building.kind==='barracks'?5.1:5.35;
+    const p=projectWorldPoint(building.position.x,y,building.position.z);
+    if(p)drawWorldHealthBar(p,building.health,building.maxHealth,building.team,46);
   }
 }
 function updateHudTimer(dt:number){
@@ -583,8 +789,11 @@ function animate(){
     updateCreeps(dt);
     updateBot(dt);
     updateTowers(dt);
+    updateProjectiles(dt);
+    updateHitEffects(dt);
     moveHero(dt);
     heroAttack();
+    updateHeroAttackAnimations(dt);
     if(!hero.alive){
       heroRespawn-=dt;
       if(heroRespawn<=0){restoreHealth(hero);heroMana=maxMana;player.position.set(radiantSpawn.x,0,radiantSpawn.z);player.visible=true;setStatus('Герой возродился у фонтана.',3);}
@@ -609,12 +818,14 @@ function animate(){
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
   camera.position.lerp(desiredCameraPosition,1-Math.exp(-dt*7));camera.lookAt(cameraFocus);
   renderer.render(scene,camera);
+  updateWorldHealthOverlay();
 }
 animate();
 
 window.addEventListener('resize',()=>{
   camera.aspect=window.innerWidth/window.innerHeight;camera.updateProjectionMatrix();cameraBounds=calculateCameraBounds();
   renderer.setSize(window.innerWidth,window.innerHeight);
+  resizeWorldHealthOverlay();
   const r=renderer.domElement.getBoundingClientRect();cursor.x=THREE.MathUtils.clamp(cursor.x,0,r.width);cursor.y=THREE.MathUtils.clamp(cursor.y,0,r.height);updateCursor();
 });
 
