@@ -136,6 +136,7 @@ const staticColliders=map.colliders;
 // Spatial buckets make each pathfinding collision check local instead of scanning the entire forest.
 const COLLISION_CELL=6;
 const colliderBuckets=new Map<string,typeof staticColliders>();
+const maxStaticColliderRadius=staticColliders.reduce((largest,obstacle)=>Math.max(largest,obstacle.r),0);
 const bucketKey=(x:number,z:number)=>Math.floor(x/COLLISION_CELL)+','+Math.floor(z/COLLISION_CELL);
 for(const obstacle of staticColliders){
   const key=bucketKey(obstacle.x,obstacle.z),bucket=colliderBuckets.get(key);
@@ -200,7 +201,7 @@ const hero=createCombatant({maxHealth:1000,health:1000,attackDamage:58,attackRan
 const enemyHero=createCombatant({maxHealth:900,health:900,attackDamage:42,attackRange:3.25,attackCooldown:1.2,moveSpeed:3.5,armor:5});
 let playerAttackAnimation=0,botAttackAnimation=0;
 let heroMana=300,maxMana=300,heroXp=0,heroLevel=1,gold=600,heroKills=0,deaths=0;
-let moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97;
+let moveSpeedBuff=0,attackSpeedBuff=0,heroRespawn=0,botRespawn=0,botProgress=.97,botMoving=false;
 let attackOrderActive=false;
 let gameOver:TeamId|null=null;
 let waveNumber=0,waveTimer=2,gameTime=0;
@@ -294,7 +295,8 @@ function collides(x:number,z:number,radius:number):boolean{
   if(x<MAP_BOUNDS.minX+1||x>MAP_BOUNDS.maxX-1||z<MAP_BOUNDS.minZ+1||z>MAP_BOUNDS.maxZ-1)return true;
   if(isRiverBlocked({x,z},radius))return true;
   const cx=Math.floor(x/COLLISION_CELL),cz=Math.floor(z/COLLISION_CELL);
-  for(let dz=-1;dz<=1;dz++)for(let dx=-1;dx<=1;dx++){
+  const bucketReach=Math.ceil((radius+maxStaticColliderRadius)/COLLISION_CELL);
+  for(let dz=-bucketReach;dz<=bucketReach;dz++)for(let dx=-bucketReach;dx<=bucketReach;dx++){
     const bucket=colliderBuckets.get((cx+dx)+','+(cz+dz));if(!bucket)continue;
     for(const obstacle of bucket){
       const ox=x-obstacle.x,oz=z-obstacle.z;
@@ -608,6 +610,7 @@ function spawnBotAgain(){
   const pos=getPointOnPolyline(middleLane.points,botProgress);bot.position.set(pos.x,0,pos.z);
 }
 function updateBot(dt:number){
+  botMoving=false;
   if(!enemyHero.alive){botRespawn-=dt;if(botRespawn<=0)spawnBotAgain();return;}
   tickCombatant(enemyHero,dt);
   const d=distanceXZ(bot.position,player.position);
@@ -615,7 +618,7 @@ function updateBot(dt:number){
     const dx=player.position.x-bot.position.x,dz=player.position.z-bot.position.z,len=Math.hypot(dx,dz)||1;
     if(d>enemyHero.stats.attackRange*.9){
       const nx=bot.position.x+dx/len*enemyHero.stats.moveSpeed*dt,nz=bot.position.z+dz/len*enemyHero.stats.moveSpeed*dt;
-      if(!isRiverBlocked({x:nx,z:nz},botRadius)){bot.position.x=nx;bot.position.z=nz;}
+      if(!isRiverBlocked({x:nx,z:nz},botRadius)){bot.position.x=nx;bot.position.z=nz;botMoving=true;}
       bot.rotation.y=Math.atan2(dx,dz);
     }else if(enemyHero.attackTimer<=0){
       beginAttack(enemyHero);botAttackAnimation=.24;
@@ -624,7 +627,7 @@ function updateBot(dt:number){
   }else{
     const length=laneLengths.get('middle')??190;
     botProgress=Math.max(.08,botProgress-enemyHero.stats.moveSpeed*dt/length);
-    const p=getPointOnPolyline(middleLane.points,botProgress);bot.position.set(p.x,0,p.z);
+    const p=getPointOnPolyline(middleLane.points,botProgress);bot.position.set(p.x,0,p.z);botMoving=true;
   }
 }
 function targetInRange():{kind:'creep';unit:CreepUnit}|{kind:'hero'}|{kind:'building';building:StructureState}|undefined{
@@ -720,7 +723,7 @@ function moveHero(dt:number){
   if(!collides(nx,oldZ,heroRadius))player.position.x=nx;
   if(!collides(player.position.x,nz,heroRadius))player.position.z=nz;
   player.rotation.y=Math.atan2(moveDirection.x,moveDirection.z);
-  if(Math.hypot(player.position.x-oldX,player.position.z-oldZ)>.01)stallTimer=0;else stallTimer+=dt;
+  if(Math.hypot(player.position.x-oldX,player.position.z-oldZ)>.01){stallTimer=0;app.dataset.heroX=player.position.x.toFixed(2);app.dataset.heroZ=player.position.z.toFixed(2);}else stallTimer+=dt;
   if(stallTimer>1.4){isMoving=false;setStatus('Путь перекрыт. Попробуй обойти препятствие.',2);}
 }
 
@@ -857,6 +860,8 @@ function animate(){
     moveHero(dt);
     heroAttack();
     updateHeroAttackAnimations(dt);
+    playerRig?.update(dt,isMoving);
+    botRig?.update(dt,botMoving);
     if(!hero.alive){
       heroRespawn-=dt;
       if(heroRespawn<=0){restoreHealth(hero);heroMana=maxMana;player.position.set(radiantSpawn.x,0,radiantSpawn.z);player.visible=true;setStatus('Герой возродился у фонтана.',3);}
