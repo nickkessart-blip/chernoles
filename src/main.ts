@@ -158,7 +158,7 @@ let heroAttackFlash = 0;
 function updateCombatHud() {
   if (healthLabel) healthLabel.textContent = `Здоровье ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth}`;
   if (hint) hint.textContent = enemyCombat.alive
-    ? 'Щёлкни по земле для движения · ПРОБЕЛ — удар рядом с противником'
+    ? `Нечисть: ${Math.ceil(enemyCombat.stats.health)} / ${enemyCombat.stats.maxHealth} HP · ПРОБЕЛ — удар`
     : 'Противник повержен · возродится через несколько секунд';
 }
 updateCombatHud();
