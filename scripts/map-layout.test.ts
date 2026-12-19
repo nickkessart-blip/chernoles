@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { BRIDGES, buildLaneRibbon, FOREST_ZONES, JUNGLE_PATHS, LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, RIVER_PATH, TOWER_ANCHORS, isRiverBlocked, distanceToPolyline } from '../src/game/map-layout.ts';
+import { BRIDGES, buildLaneRibbon, FOREST_ZONES, JUNGLE_PATHS, LANES, MAP_BASES, MAP_BOUNDS, NEUTRAL_CAMPS, OBJECTIVE_SITES, RIVER_PATH, TOWER_ANCHORS, getBaseAncientPosition, getBaseAncientTowerPositions, getBaseBarracksPositions, getBaseHeroSpawnPosition, isRiverBlocked, distanceToPolyline } from '../src/game/map-layout.ts';
 import { collectTreePositions } from '../src/game/map-scene.ts';
 
 test('the playable field is a 160 by 160 world-unit arena', () => {
@@ -75,4 +75,24 @@ test('the forest blockout contains a readable number of individual tree instance
   const trees=collectTreePositions();
   assert.ok(trees.length >= 40, `expected at least 40 tree instances, received ${trees.length}`);
   assert.ok(trees.every(tree => Number.isFinite(tree.x) && Number.isFinite(tree.z) && tree.r > 0));
+});
+
+
+test('both base spawn pads keep a safe exit corridor clear of barracks and core structures', () => {
+  const heroRadius = 0.62;
+  const pathPadding = 1.05;
+  for (const team of ['radiant', 'dire'] as const) {
+    const spawn = getBaseHeroSpawnPosition(team);
+    for (const barracks of getBaseBarracksPositions(team)) {
+      assert.ok(
+        Math.hypot(spawn.x - barracks.position.x, spawn.z - barracks.position.z) > 3.2 + heroRadius + pathPadding + 1,
+        team + ' spawn must not overlap the pathfinding clearance of ' + barracks.laneId + ' barracks'
+      );
+    }
+    for (const tower of getBaseAncientTowerPositions(team)) {
+      assert.ok(Math.hypot(spawn.x - tower.x, spawn.z - tower.z) > 1.9 + heroRadius + pathPadding);
+    }
+    const ancient = getBaseAncientPosition(team);
+    assert.ok(Math.hypot(spawn.x - ancient.x, spawn.z - ancient.z) > 5.2 + heroRadius + pathPadding);
+  }
 });
