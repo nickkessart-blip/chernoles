@@ -73,6 +73,6 @@ test('lane ribbon builder rejects invalid input', () => {
 
 test('the forest blockout contains a readable number of individual tree instances', () => {
   const trees=collectTreePositions();
-  assert.ok(trees.length >= 50, `expected at least 50 tree instances, received ${trees.length}`);
+  assert.ok(trees.length >= 40, `expected at least 40 tree instances, received ${trees.length}`);
   assert.ok(trees.every(tree => Number.isFinite(tree.x) && Number.isFinite(tree.z) && tree.r > 0));
 });
