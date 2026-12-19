@@ -31,9 +31,11 @@
 - Ветка: `main`.
 - Клиентский прототип: `src/main.ts`, `src/style.css`, `index.html`.
 - Боевые чистые функции: `src/game/combat.ts`.
-- Сборка: `npm run build` (включает валидацию ассетов, TypeScript и Vite).
+- Сборка: `npm run build` (включает валидацию ассетов, TypeScript и Vite); CI отдельно выполняет `npm audit --audit-level=critical`.
 - GitHub Pages настроен workflow: `.github/workflows/pages.yml`.
-- Пакеты: `three@0.163.0`, TypeScript 5.4, Vite 5.2.
+- Пакеты: `three@0.163.0`, TypeScript 5.4, Vite `^7.3.8`.
+- Node.js: `^20.19.0 || >=22.12.0`; CI на Node 20.20.2.
+- Vite 5 был уязвим к CVE-2026-140097 при сетевой доступности dev server (`server.host: 0.0.0.0`); проект обновлён до исправленной ветки Vite 7.3.8.
 - React в текущем package.json отсутствует. Не писать, что UI уже реализован на React.
 - Colyseus и Node server в репозитории пока не подключены. Они являются целевой архитектурой, не готовой функцией.
 
