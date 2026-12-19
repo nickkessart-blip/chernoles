@@ -178,6 +178,178 @@
         "textureMax": 1024,
         "materials": 4
       }
+    },
+    {
+      "id": "ui.generated-fantasy-atlas",
+      "kind": "ui",
+      "status": "IMPORTED",
+      "displayName": "Портреты, способности и артефакты",
+      "source": "Original sprite atlas generated for CHERNOLES",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "public/art/icon-atlas.webp",
+      "performanceBudget": {
+        "textureResolutionMax": 192,
+        "materials": 1,
+        "triangles": 0
+      },
+      "notes": "4×4 sprite sheet for the HUD. Compressed WebP; CSS positions individual portraits and item/ability icons."
+    },
+    {
+      "id": "ui.rune-hud",
+      "kind": "ui",
+      "status": "IMPORTED",
+      "displayName": "Рунический HUD",
+      "source": "Original HTML/CSS interface authored for CHERNOLES",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "index.html; src/style.css",
+      "performanceBudget": {
+        "materials": 0,
+        "triangles": 0
+      },
+      "notes": "Responsive top bar, minimap frame, vitals, ability tiles, shop and match-end overlay."
+    },
+    {
+      "id": "environment.procedural-moss-ground",
+      "kind": "texture",
+      "status": "IMPORTED",
+      "displayName": "Мшистая лесная земля",
+      "source": "CanvasTexture generator in src/game/map-scene.ts",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/game/map-scene.ts",
+      "performanceBudget": {
+        "textureResolutionMax": 512,
+        "materials": 1,
+        "triangles": 2
+      },
+      "notes": "Seeded detail and leaf/grain marks. Generated at runtime; no downloaded texture dependency."
+    },
+    {
+      "id": "environment.procedural-cobble-road",
+      "kind": "texture",
+      "status": "IMPORTED",
+      "displayName": "Каменные тракты",
+      "source": "CanvasTexture generator in src/game/map-scene.ts",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/game/map-scene.ts",
+      "performanceBudget": {
+        "textureResolutionMax": 512,
+        "materials": 1,
+        "triangles": 2
+      },
+      "notes": "Repeating, seeded cobblestone surface."
+    },
+    {
+      "id": "environment.river-flow-shader",
+      "kind": "shader",
+      "status": "IMPORTED",
+      "displayName": "Анимированная Чёрная река",
+      "source": "Original GLSL ShaderMaterial",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/game/map-scene.ts",
+      "performanceBudget": {
+        "materials": 1,
+        "triangles": 1
+      },
+      "notes": "Procedural moving flow, surface caustics and ripple bands; no external texture."
+    },
+    {
+      "id": "environment.forest-wind-shader",
+      "kind": "shader",
+      "status": "IMPORTED",
+      "displayName": "Ветер в кронах",
+      "source": "Original MeshStandardMaterial vertex shader extension",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/game/map-scene.ts",
+      "performanceBudget": {
+        "materials": 1,
+        "triangles": 0
+      },
+      "notes": "Instanced pine crowns sway in the wind; shared shader material."
+    },
+    {
+      "id": "vfx.projectile-halo-trails",
+      "kind": "vfx",
+      "status": "IMPORTED",
+      "displayName": "Светящиеся снаряды и след",
+      "source": "Original Three.js mesh effects",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/main.ts",
+      "performanceBudget": {
+        "materials": 4,
+        "triangles": 120
+      },
+      "notes": "Shared geometry/materials for comet core, halo, and trail."
+    },
+    {
+      "id": "vfx.rune-ground-pulses",
+      "kind": "vfx",
+      "status": "IMPORTED",
+      "displayName": "Рунические всплески способностей",
+      "source": "Original Three.js RingGeometry VFX",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/main.ts",
+      "performanceBudget": {
+        "materials": 2,
+        "triangles": 176
+      },
+      "notes": "Expanding ground rings on spell casts and hits."
+    },
+    {
+      "id": "audio.forest-ambient-theme",
+      "kind": "audio",
+      "status": "IMPORTED",
+      "displayName": "Оригинальная эмбиент-тема Чёрнолесья",
+      "source": "Procedural Web Audio synthesis",
+      "license": "PROJECT_ORIGINAL_GENERATED",
+      "file": "src/game/audio.ts",
+      "performanceBudget": {
+        "channels": 2,
+        "durationSeconds": 32,
+        "externalDownloads": 0
+      },
+      "notes": "Generated loop with low drones, wind texture and sparse chimes; starts only after the player presses the sound button. SFX synthesized on demand."
+    },
+    {
+      "id": "pack.kaykit-forest",
+      "kind": "environment-pack",
+      "status": "LICENSE_VERIFIED",
+      "displayName": "KayKit Forest Nature",
+      "source": "https://kaylousberg.itch.io/kaykit-forest",
+      "license": "CC0 1.0",
+      "file": null,
+      "performanceBudget": {
+        "targetTextureMax": 1024,
+        "targetMaterialsPerProp": 2,
+        "targetTrianglesPerProp": 2000
+      },
+      "notes": "Free creator-listed CC0 forest props; not imported yet. Candidate for replacing procedural pine/rock props once glTF/LOD import is added."
+    },
+    {
+      "id": "texture.ambientcg-ground085",
+      "kind": "texture-pack",
+      "status": "LICENSE_VERIFIED",
+      "displayName": "ambientCG Ground 085",
+      "source": "https://ambientcg.com/view?id=Ground085",
+      "license": "CC0 1.0",
+      "file": null,
+      "performanceBudget": {
+        "targetTextureMax": 1024,
+        "targetMaterials": 1
+      },
+      "notes": "Verified CC0 PBR ground surface; candidate, not bundled. Current ground and lane materials are procedural CanvasTextures."
+    },
+    {
+      "id": "audio.opengameart-moongate",
+      "kind": "music",
+      "status": "LICENSE_VERIFIED",
+      "displayName": "Moongate — ambient loop",
+      "source": "https://opengameart.org/content/moongate",
+      "license": "CC-BY 4.0",
+      "file": null,
+      "performanceBudget": {
+        "targetExternalDownloads": 0
+      },
+      "notes": "Free track with attribution requirement; not bundled because current original procedural theme avoids a large external runtime download. Add attribution before any later import."
     }
   ]
 }
