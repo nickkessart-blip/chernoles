@@ -127,7 +127,7 @@ export function findPath(
         if (cursor < 0) return [];
       }
       path.reverse();
-      path.push({ x: goal.x, z: goal.z });
+      path.push({ x: goalCell.x, z: goalCell.z });
       return path;
     }
     closed[current] = 1;
