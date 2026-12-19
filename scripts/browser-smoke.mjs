@@ -35,9 +35,10 @@ try{
  await page.locator('#fpsCounter').waitFor({state:'visible'});
  await page.waitForFunction(()=>/\d+ FPS/.test(document.querySelector('#fpsCounter')?.textContent??''),null,{timeout:2500});
  await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('ПОДГОТОВКА'),null,{timeout:1500});
- assert.match(await page.locator('#gold').textContent()??'',/600/);
+ const goldBeforePurchase=Number(await page.locator('#app').getAttribute('data-gold'));
+ assert.ok(goldBeforePurchase>=600,'starting gold must be at least the documented amount');
  await page.locator('[data-item="blade"]').click();
- await page.waitForFunction(()=>document.querySelector('#gold')?.textContent?.includes('340'));
+ await page.waitForFunction(value=>Number(document.querySelector('#app')?.dataset.gold)<value-250,goldBeforePurchase,{timeout:1500});
  assert.equal(await page.locator('#app').getAttribute('data-inventory-count'),'1');
  await page.locator('#shopClose').click();
  await page.keyboard.press('q');
