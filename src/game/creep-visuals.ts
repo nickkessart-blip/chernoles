@@ -11,7 +11,13 @@ function addPart(parts:THREE.BufferGeometry[],geometry:THREE.BufferGeometry,posi
     new THREE.Vector3(...scale)
   );
   geometry.applyMatrix4(matrix);
-  parts.push(geometry);
+  if(geometry.index){
+    const nonIndexed=geometry.toNonIndexed();
+    geometry.dispose();
+    parts.push(nonIndexed);
+  }else{
+    parts.push(geometry);
+  }
 }
 
 function finishGeometry(parts:THREE.BufferGeometry[],name:string):THREE.BufferGeometry{
