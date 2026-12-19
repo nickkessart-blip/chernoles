@@ -32,16 +32,10 @@ try{
  assert.ok(state.minimap);
  await page.waitForFunction(()=>document.querySelector('#waveCount')?.textContent?.includes('СЛЕДУЮЩАЯ ВОЛНА'),null,{timeout:1500});
  await page.keyboard.press('q');
- await page.keyboard.press('c');
- assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'false');
- await page.keyboard.press('c');
- assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true');
- await page.keyboard.press('Escape');
- await page.locator('[data-item="blade"]').click();
  const startingPosition = await page.locator('#app').evaluate(el => ({
   x: Number(el.dataset.heroX), z: Number(el.dataset.heroZ)
  }));
- await page.locator('#app > canvas:not(#world-health-overlay)').click({button:'right',position:{x:820,y:400}});
+ await page.mouse.click(950,243,{button:'right'});
  try {
   await page.waitForFunction(({x,z}) => {
    const app = document.querySelector('#app');
@@ -64,7 +58,13 @@ try{
  assert.equal(assetState.forest,'loaded','CC0 KayKit forest GLB must load');
  assert.equal(assetState.radiantRig,'loaded','player rig and animations must load');
  assert.equal(assetState.direRig,'loaded','enemy rig and animations must load');
- await page.setViewportSize({width:1024,height:768});
+ await page.keyboard.press('c');
+ assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'false');
+ await page.keyboard.press('c');
+ assert.equal(await page.locator('#cameraMode').getAttribute('aria-pressed'),'true');
+ await page.keyboard.press('Escape');
+ await page.waitForFunction(()=>document.pointerLockElement===null);
+ await page.locator('[data-item="blade"]').click(); await page.setViewportSize({width:1024,height:768});
  await page.waitForFunction(()=>{const c=document.querySelector('#app > canvas:not(#world-health-overlay)');return c?.width===1024&&c?.height===768;});
  assert.deepEqual(pageErrors,[],'no uncaught page errors');
  console.log('Classic MOBA smoke passed: WebGL2, minimap, waves, abilities, shop, camera, right-click, resize.');
