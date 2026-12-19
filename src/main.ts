@@ -4,9 +4,10 @@ import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHea
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
+const backgroundColor = new THREE.Color(0x536451);
 const dayColor = new THREE.Color(0x536451);
 const nightColor = new THREE.Color(0x101715);
-scene.background = dayColor.clone();
+scene.background = backgroundColor;
 scene.fog = new THREE.FogExp2(dayColor.clone(), 0.018);
 
 const camera = new THREE.PerspectiveCamera(42, window.innerWidth / window.innerHeight, 0.1, 150);
@@ -307,7 +308,7 @@ function animate() {
   worldTime = (worldTime + dt) % dayDuration;
   const cycle = (Math.sin((worldTime / dayDuration) * Math.PI * 2 - Math.PI / 2) + 1) / 2;
   const nightFactor = 1 - cycle;
-  scene.background!.copy(night).lerp(daylight, cycle);
+  backgroundColor.copy(night).lerp(daylight, cycle);
   scene.fog!.color.copy(nightFog).lerp(dayFog, cycle);
   ambient.intensity = 0.48 + cycle * 1.05;
   sun.intensity = 0.12 + cycle * 1.28;
