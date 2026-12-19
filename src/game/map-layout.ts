@@ -149,8 +149,8 @@ export function getBaseBarracksPositions(team: TeamId): Array<{ laneId: LaneId; 
       laneId: lane.id,
       side,
       position: {
-        x: center.x + normal.x * sign * side * 3.2,
-        z: center.z + normal.z * sign * side * 3.2
+        x: center.x + normal.x * sign * side * 6.6,
+        z: center.z + normal.z * sign * side * 6.6
       }
     }));
   });
