@@ -109,7 +109,7 @@ function addCampLandmark(scene:THREE.Scene,p:MapPoint,index:number):void{
   group.position.set(p.x,0,p.z);scene.add(group);
 }
 
-function createBuilding(scene:THREE.Scene,data:{id:string;team:TeamId;kind:StructureKind;laneId?:LaneId;tier?:number;progress?:number;position:MapPoint}):StructureState{
+function createBuilding(scene:THREE.Scene,data:{id:string;team:TeamId;kind:StructureKind;laneId?:LaneId;tier?:number;progress?:number;position:MapPoint},colliders:MapCollider[]):StructureState{
   const group=new THREE.Group();group.name=data.id;
   const radiant=data.team==='radiant',teamColor=mat(radiant?0x859b73:0x9a6759),stone=mat(0x625e50);
   if(data.kind==='tower'||data.kind==='ancient-tower'){
@@ -127,18 +127,20 @@ function createBuilding(scene:THREE.Scene,data:{id:string;team:TeamId;kind:Struc
     rune.position.y=7;group.add(rune);
   }
   group.position.set(data.position.x,0,data.position.z);scene.add(group);
+  const colliderRadius=data.kind==='ancient'?5.2:data.kind==='barracks'?3.2:data.kind==='ancient-tower'?1.9:1.55;
+  colliders.push({x:data.position.x,z:data.position.z,r:colliderRadius});
   const maxHealth=data.kind==='ancient'?3500:data.kind==='barracks'?1600:data.kind==='ancient-tower'?1900:data.tier===3?1700:data.tier===2?1300:1000;
   return {...data,health:maxHealth,maxHealth,attackRange:data.kind==='tower'||data.kind==='ancient-tower'?17:0,
     attackDamage:data.kind==='tower'||data.kind==='ancient-tower'?26:0,attackCooldown:1.15,attackTimer:.3,alive:true,mesh:group};
 }
 
-function addFortress(scene:THREE.Scene,team:TeamId,buildings:StructureState[]):void{
+function addFortress(scene:THREE.Scene,team:TeamId,buildings:StructureState[],colliders:MapCollider[]):void{
   const base=MAP_BASES[team==='radiant'?'southwest':'northeast'].position;
   const inward=team==='radiant'?{x:1,z:-1}:{x:-1,z:1};
   for(let i=0;i<2;i++){
     const side=i===0?-1:1;
     const pos={x:base.x+inward.x*(8+i*3)+side*3.7,z:base.z+inward.z*(8+i*3)+side*3.7};
-    buildings.push(createBuilding(scene,{id:team+'-ancient-tower-'+i,team,kind:'ancient-tower',position:pos}));
+    buildings.push(createBuilding(scene,{id:team+'-ancient-tower-'+i,team,kind:'ancient-tower',position:pos},colliders));
   }
   for(const lane of LANES){
     const t=team==='radiant'?.06:.94,pos=getPointOnPolyline(lane.points,t);
@@ -148,10 +150,10 @@ function addFortress(scene:THREE.Scene,team:TeamId,buildings:StructureState[]):v
     for(let i=0;i<2;i++){
       const side=i===0?-1:1;
       buildings.push(createBuilding(scene,{id:team+'-'+lane.id+'-barracks-'+i,team,kind:'barracks',laneId:lane.id,progress:t,
-        position:{x:pos.x+normal.x*side*3.2,z:pos.z+normal.z*side*3.2}}));
+        position:{x:pos.x+normal.x*side*3.2,z:pos.z+normal.z*side*3.2}},colliders));
     }
   }
-  buildings.push(createBuilding(scene,{id:team+'-ancient',team,kind:'ancient',position:{x:base.x-inward.x*3.2,z:base.z-inward.z*3.2}}));
+  buildings.push(createBuilding(scene,{id:team+'-ancient',team,kind:'ancient',position:{x:base.x-inward.x*3.2,z:base.z-inward.z*3.2}},colliders));
   const fountain=new THREE.Mesh(new THREE.CylinderGeometry(5.5,6.6,.25,12),mat(team==='radiant'?0x566e4b:0x684940));
   fountain.position.set(base.x,.12,base.z);scene.add(fountain);
 }
@@ -162,18 +164,19 @@ export function buildClassicMap(scene:THREE.Scene):BuiltMapScene{
   ground.name='battlefield-ground';ground.rotation.x=-Math.PI/2;ground.position.y=-.12;scene.add(ground);
   scene.add(terrainTriangle([point(-80,-80),point(-80,80),point(80,80)],0x66784e,'radiant-territory'));
   scene.add(terrainTriangle([point(-80,-80),point(80,-80),point(80,80)],0x514b3c,'dire-territory'));
-  for(const lane of LANES){
-    const edge=ribbon(lane.points,lane.width+2.2,-.028,mat(0x35362d));edge.name='lane-edge-'+lane.id;scene.add(edge);
-    const road=ribbon(lane.points,lane.width,-.008,mat(lane.color));road.name='lane-'+lane.id;scene.add(road);
-  }
   const bank=ribbon(RIVER_PATH,RIVER_BANK_WIDTH,-.035,mat(0x4d604c));bank.name='river-bank';scene.add(bank);
   const water=ribbon(RIVER_PATH,RIVER_WIDTH,.002,mat(0x274947,.45));water.name='river-water';scene.add(water);
+  // Raised dirt lanes remain readable as they cross the shallow river.
+  for(const lane of LANES){
+    const edge=ribbon(lane.points,lane.width+2.2,.025,mat(0x35362d));edge.name='lane-edge-'+lane.id;scene.add(edge);
+    const road=ribbon(lane.points,lane.width,.045,mat(lane.color));road.name='lane-'+lane.id;scene.add(road);
+  }
   BRIDGES.forEach((p,index)=>addBridge(scene,p,index));
   const trees=collectTreePositions();addTrees(scene,colliders,trees);
   NEUTRAL_CAMPS.forEach((camp,index)=>addCampLandmark(scene,camp.position,index));
   for(const anchor of TOWER_ANCHORS){
-    buildings.push(createBuilding(scene,{id:anchor.id,team:anchor.team,kind:'tower',laneId:anchor.laneId,tier:anchor.tier,progress:anchor.progress,position:anchor.position}));
+    buildings.push(createBuilding(scene,{id:anchor.id,team:anchor.team,kind:'tower',laneId:anchor.laneId,tier:anchor.tier,progress:anchor.progress,position:anchor.position},colliders));
   }
-  addFortress(scene,'radiant',buildings);addFortress(scene,'dire',buildings);
+  addFortress(scene,'radiant',buildings,colliders);addFortress(scene,'dire',buildings,colliders);
   return {colliders,buildings,treeCount:trees.length};
 }
