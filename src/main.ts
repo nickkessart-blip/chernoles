@@ -314,18 +314,24 @@ function issueMove(x:number,z:number){
   attackOrderActive=false;
   const destination={x:THREE.MathUtils.clamp(x,MAP_BOUNDS.minX+2,MAP_BOUNDS.maxX-2),z:THREE.MathUtils.clamp(z,MAP_BOUNDS.minZ+2,MAP_BOUNDS.maxZ-2)};
   route=findPath({x:player.position.x,z:player.position.z},destination,MAP_BOUNDS,(px,pz)=>collides(px,pz,heroRadius+1.05),1.5);
+  app.dataset.moveTarget=destination.x.toFixed(2)+','+destination.z.toFixed(2);
+  app.dataset.moveRouteLength=String(route.length);
+  app.dataset.moveCommand=route.length?'accepted':'blocked';
   routeIndex=0;stallTimer=0;
   if(route.length){isMoving=true;const end=route[route.length-1];moveTarget.set(end.x,0,end.z);setStatus('Герой выдвигается по приказу.',1.4);}
   else{isMoving=false;setStatus('Путь перекрыт. Выбери точку за свободным проходом.',2.5);}
 }
 renderer.domElement.addEventListener('pointerdown',event=>{
   if(event.button!==2)return;event.preventDefault();
+  app.dataset.rightClickCount=String(Number(app.dataset.rightClickCount||'0')+1);
   const r=renderer.domElement.getBoundingClientRect();
   const x=cursor.locked?cursor.x:event.clientX-r.left,y=cursor.locked?cursor.y:event.clientY-r.top;
   pointer.x=x/r.width*2-1;pointer.y=-(y/r.height)*2+1;
   raycaster.setFromCamera(pointer,camera);
   const hit=new THREE.Vector3();
-  if(raycaster.ray.intersectPlane(clickGroundPlane,hit)&&hero.alive&&!gameOver)issueMove(hit.x,hit.z);
+  const groundHit=raycaster.ray.intersectPlane(clickGroundPlane,hit);
+  app.dataset.rightClickGroundHit=String(Boolean(groundHit));
+  if(groundHit&&hero.alive&&!gameOver)issueMove(hit.x,hit.z);
 });
 
 function laneBuildingTarget(attackingTeam:TeamId,laneId:LaneId):StructureState|undefined{
