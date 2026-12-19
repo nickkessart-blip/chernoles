@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import './style.css';
-import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, tickCombatant } from './game/combat';
+import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
@@ -154,23 +154,30 @@ const enemyCombat = createCombatant({
 const healthLabel = document.querySelector('.stats span');
 const hint = document.querySelector('.hint');
 let enemyRespawnTimer = 0;
+let heroRespawnTimer = 0;
 let heroAttackFlash = 0;
+const heroSpawn = new THREE.Vector3(-2.2, 0, 5);
 function updateCombatHud() {
   if (healthLabel) healthLabel.textContent = `Здоровье ${Math.ceil(heroCombat.stats.health)} / ${heroCombat.stats.maxHealth}`;
-  if (hint) hint.textContent = enemyCombat.alive
-    ? `Нечисть: ${Math.ceil(enemyCombat.stats.health)} / ${enemyCombat.stats.maxHealth} HP · ПРОБЕЛ — удар`
-    : 'Противник повержен · возродится через несколько секунд';
+  if (hint) hint.textContent = !heroCombat.alive
+    ? `Герой пал · возрождение через ${Math.max(0, heroRespawnTimer).toFixed(1)} сек.`
+    : enemyCombat.alive
+      ? `Нечисть: ${Math.ceil(enemyCombat.stats.health)} / ${enemyCombat.stats.maxHealth} HP · ПРОБЕЛ — удар`
+      : 'Противник повержен · возродится через несколько секунд';
 }
 updateCombatHud();
 
 window.addEventListener('keydown', (event) => {
   if (event.code !== 'Space' || event.repeat) return;
   event.preventDefault();
+  if (!heroCombat.alive) return;
   const distance = player.position.distanceTo(enemy.position);
-  if (!canAttack(heroCombat, enemyCombat, distance)) return;
+  if (!canAttack(heroCombat, enemyCombat, distance)) {
+    if (hint) hint.textContent = 'Подойди ближе к нечисти, чтобы ударить';
+    return;
+  }
   beginAttack(heroCombat);
   dealPhysicalDamage(enemyCombat, heroCombat.stats.attackDamage);
-  enemy.scale.setScalar(0.96);
   if (!enemyCombat.alive) {
     enemy.visible = false;
     enemyRespawnTimer = 5;
@@ -205,7 +212,7 @@ renderer.domElement.addEventListener('pointerdown', (event) => {
     target.set(THREE.MathUtils.clamp(hit.x, -15, 15), 0, THREE.MathUtils.clamp(hit.z, -22, 22));
     destinationMarker.position.set(target.x, 0.035, target.z);
     destinationMarker.visible = true;
-    moving = true;
+    moving = heroCombat.alive;
   }
 });
 
@@ -216,6 +223,17 @@ function animate() {
   tickCombatant(heroCombat, dt);
   tickCombatant(enemyCombat, dt);
   if (heroAttackFlash > 0) heroAttackFlash -= dt;
+  if (!heroCombat.alive) {
+    moving = false;
+    destinationMarker.visible = false;
+    heroRespawnTimer -= dt;
+    if (heroRespawnTimer <= 0) {
+      restoreHealth(heroCombat);
+      player.position.copy(heroSpawn);
+      player.visible = true;
+      updateCombatHud();
+    }
+  }
   if (!enemyCombat.alive) {
     enemyRespawnTimer -= dt;
     if (enemyRespawnTimer <= 0) {
@@ -225,7 +243,7 @@ function animate() {
       enemy.position.set(2.2, 0, -2.2);
       updateCombatHud();
     }
-  } else {
+  } else if (heroCombat.alive) {
     const toHero = new THREE.Vector3().subVectors(player.position, enemy.position);
     toHero.y = 0;
     const enemyDistance = toHero.length();
@@ -236,10 +254,16 @@ function animate() {
     } else if (canAttack(enemyCombat, heroCombat, enemyDistance)) {
       beginAttack(enemyCombat);
       dealPhysicalDamage(heroCombat, enemyCombat.stats.attackDamage);
+      if (!heroCombat.alive) {
+        heroRespawnTimer = 4;
+        player.visible = false;
+        moving = false;
+        destinationMarker.visible = false;
+      }
       updateCombatHud();
     }
   }
-  if (moving) {
+  if (moving && heroCombat.alive) {
     moveDirection.subVectors(target, player.position);
     moveDirection.y = 0;
     const distance = moveDirection.length();
