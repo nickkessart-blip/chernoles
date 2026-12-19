@@ -4,6 +4,7 @@ import { beginAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCo
 import { findPath, type NavigationPoint } from './game/navigation';
 import { LANES, MAP_BASES, MAP_BOUNDS, RIVER_PATH, getPointOnPolyline, isRiverBlocked, type LaneId, type TeamId } from './game/map-layout';
 import { buildClassicMap, type StructureState } from './game/map-scene';
+import { createGameAudio } from './game/audio';
 import { advanceLaneProgress, calculateCreepRewards, createWaveComposition, getCreepBuildingDamage, isStructureVulnerable, type CreepRole } from './game/moba-rules';
 interface CreepUnit {
   team:TeamId;laneId:LaneId;role:CreepRole;slot:number;progress:number;x:number;z:number;
@@ -14,11 +15,12 @@ type ProjectileTarget =
   | {kind:'creep';unit:CreepUnit}
   | {kind:'hero';team:TeamId}
   | {kind:'building';building:StructureState};
-interface Projectile { team:TeamId;target:ProjectileTarget;damage:number;speed:number;mesh:THREE.Mesh; }
-interface HitEffect { mesh:THREE.Mesh;material:THREE.MeshBasicMaterial;remaining:number;duration:number; }
+interface Projectile { team:TeamId;target:ProjectileTarget;damage:number;speed:number;mesh:THREE.Group; }
+interface HitEffect { mesh:THREE.Mesh;material:THREE.MeshBasicMaterial;remaining:number;duration:number;ground:boolean;startScale:number;endScale:number; }
 const app=document.querySelector<HTMLDivElement>('#app')!;
 const scene=new THREE.Scene();
-scene.background=new THREE.Color(0x536047);
+scene.background=new THREE.Color(0x0d1712);
+scene.fog=new THREE.Fog(0x111a14,86,164);
 const camera=new THREE.PerspectiveCamera(42,window.innerWidth/window.innerHeight,.1,320);
 const cameraOffset=new THREE.Vector3(0,29,24);
 const cameraFocus=new THREE.Vector3(MAP_BASES.southwest.position.x,0,MAP_BASES.southwest.position.z);
@@ -55,6 +57,7 @@ catch{
 renderer.setPixelRatio(Math.min(window.devicePixelRatio,1));
 renderer.setSize(window.innerWidth,window.innerHeight);
 renderer.shadowMap.enabled=false;renderer.outputColorSpace=THREE.SRGBColorSpace;
+renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.12;
 app.prepend(renderer.domElement);
 const worldHealthOverlay=document.createElement('canvas');
 worldHealthOverlay.id='world-health-overlay';
@@ -74,6 +77,9 @@ renderer.domElement.addEventListener('contextmenu',event=>event.preventDefault()
 
 const hint=document.querySelector<HTMLDivElement>('#hint')!;
 const cameraButton=document.querySelector<HTMLButtonElement>('#cameraMode')!;
+const audioButton=document.querySelector<HTMLButtonElement>('#audioToggle')!;
+const audio=createGameAudio(audioButton);
+document.addEventListener('pointerdown',event=>{if((event.target as Element).closest('button'))audio.play('click');},{capture:true});
 const cursorElement=document.createElement('div');
 cursorElement.className='game-cursor';cursorElement.hidden=true;cursorElement.setAttribute('aria-hidden','true');app.append(cursorElement);
 const cursor={x:window.innerWidth/2,y:window.innerHeight/2,inside:false,locked:false};
@@ -118,8 +124,9 @@ window.addEventListener('blur',()=>{cursor.inside=false;});
 window.addEventListener('mouseleave',()=>{if(!cursor.locked)cursor.inside=false;});
 
 const mat=(color:number,roughness=1)=>new THREE.MeshStandardMaterial({color,roughness});
-scene.add(new THREE.HemisphereLight(0xd2dcc0,0x353a2d,1.45));
-const sun=new THREE.DirectionalLight(0xffe7c2,1.15);sun.position.set(-25,40,25);scene.add(sun);
+scene.add(new THREE.HemisphereLight(0xb9cbbd,0x1c2a20,1.4));
+const sun=new THREE.DirectionalLight(0xffdfb2,1.35);sun.position.set(-25,40,25);scene.add(sun);
+const forestFill=new THREE.DirectionalLight(0x7f9b88,.24);forestFill.position.set(28,18,-30);scene.add(forestFill);
 
 const map=buildClassicMap(scene);
 const buildings=map.buildings;
@@ -137,20 +144,42 @@ for(const obstacle of staticColliders){
 const radiantSpawn={x:MAP_BASES.southwest.position.x+5.5,z:MAP_BASES.southwest.position.z-5.5};
 const direSpawn={x:MAP_BASES.northeast.position.x-5.5,z:MAP_BASES.northeast.position.z+5.5};
 const player=new THREE.Group();player.name='radiant-hero';
-const playerBodyMat=mat(0x536044);
-const playerBody=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.88,3,6),playerBodyMat);playerBody.position.y=.95;player.add(playerBody);
-const playerHead=new THREE.Mesh(new THREE.SphereGeometry(.38,8,7),mat(0x292c23));playerHead.position.set(0,1.78,.05);player.add(playerHead);
-const playerWeapon=new THREE.Mesh(new THREE.BoxGeometry(.14,1.1,.2),mat(0x826a45));playerWeapon.position.set(.56,1.08,0);playerWeapon.rotation.z=-.35;player.add(playerWeapon);
-const playerRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,28),new THREE.MeshBasicMaterial({color:0xc9d58b,side:THREE.DoubleSide}));
+const playerBodyMat=mat(0x465b3e,.88);
+const playerBody=new THREE.Mesh(new THREE.CapsuleGeometry(.46,.86,3,7),playerBodyMat);playerBody.position.y=.96;player.add(playerBody);
+const playerCloak=new THREE.Mesh(new THREE.ConeGeometry(.68,1.42,7),mat(0x263c2c,.98));playerCloak.position.set(0,.72,-.16);playerCloak.rotation.x=.08;player.add(playerCloak);
+const playerHead=new THREE.Mesh(new THREE.SphereGeometry(.34,10,8),mat(0x302d25));playerHead.position.set(0,1.81,.06);player.add(playerHead);
+const playerHood=new THREE.Mesh(new THREE.SphereGeometry(.42,9,7),mat(0x344a35));playerHood.scale.set(1,1.08,.88);playerHood.position.set(0,1.91,-.02);player.add(playerHood);
+const playerFace=new THREE.Mesh(new THREE.SphereGeometry(.2,8,6),mat(0x88715a));playerFace.scale.set(.9,.72,.44);playerFace.position.set(0,1.78,.31);player.add(playerFace);
+const playerMedallion=new THREE.Mesh(new THREE.OctahedronGeometry(.15),new THREE.MeshStandardMaterial({color:0xb8c985,emissive:0x58753b,emissiveIntensity:.75,metalness:.4,roughness:.3}));
+playerMedallion.position.set(0,1.23,.43);player.add(playerMedallion);
+for(const side of [-1,1]){const shoulder=new THREE.Mesh(new THREE.DodecahedronGeometry(.25),mat(0x566648,.65,.25));shoulder.position.set(side*.43,1.36,0);shoulder.scale.set(1.15,.82,1);player.add(shoulder);}
+const playerWeapon=new THREE.Group();playerWeapon.position.set(.56,1.06,0);playerWeapon.rotation.z=-.35;
+const playerBlade=new THREE.Mesh(new THREE.BoxGeometry(.105,.9,.055),mat(0xa6a27d,.28,.7));playerBlade.position.y=.53;playerWeapon.add(playerBlade);
+const playerGuard=new THREE.Mesh(new THREE.BoxGeometry(.4,.09,.11),mat(0x967649,.34,.72));playerGuard.position.y=.12;playerWeapon.add(playerGuard);
+const playerGrip=new THREE.Mesh(new THREE.CylinderGeometry(.055,.065,.28,6),mat(0x493729));playerGrip.position.y=-.07;playerWeapon.add(playerGrip);player.add(playerWeapon);
+const playerRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,32),new THREE.MeshBasicMaterial({color:0xc9d58b,side:THREE.DoubleSide,transparent:true,opacity:.76}));
 playerRing.rotation.x=-Math.PI/2;playerRing.position.y=.035;player.add(playerRing);
 player.position.set(radiantSpawn.x,0,radiantSpawn.z);scene.add(player);
 
 const bot=new THREE.Group();bot.name='dire-bot-hero';
-const botBodyMat=new THREE.MeshStandardMaterial({color:0x75463b,roughness:.9,emissive:0x000000});
-const botBody=new THREE.Mesh(new THREE.CapsuleGeometry(.5,.9,3,6),botBodyMat);botBody.position.y=.95;bot.add(botBody);
-const botHead=new THREE.Mesh(new THREE.SphereGeometry(.39,8,7),mat(0x282522));botHead.position.set(0,1.8,.05);bot.add(botHead);
-const botWeapon=new THREE.Mesh(new THREE.BoxGeometry(.16,1.2,.22),mat(0x9a6a55));botWeapon.position.set(-.56,1.12,0);botWeapon.rotation.z=.35;bot.add(botWeapon);
-const botRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,28),new THREE.MeshBasicMaterial({color:0xd08b72,side:THREE.DoubleSide}));
+const botBodyMat=new THREE.MeshStandardMaterial({color:0x70423a,roughness:.92,emissive:0x100605});
+const botBody=new THREE.Mesh(new THREE.CapsuleGeometry(.48,.9,3,7),botBodyMat);botBody.position.y=.95;bot.add(botBody);
+const botCape=new THREE.Mesh(new THREE.ConeGeometry(.72,1.48,7),mat(0x482b2b,.97));botCape.position.set(0,.72,-.16);botCape.rotation.x=.08;bot.add(botCape);
+const bone=mat(0xb8ad91,.9);
+const botHead=new THREE.Mesh(new THREE.SphereGeometry(.36,10,8),bone);botHead.position.set(0,1.83,.08);bot.add(botHead);
+const botJaw=new THREE.Mesh(new THREE.BoxGeometry(.39,.17,.28),bone);botJaw.position.set(0,1.58,.22);bot.add(botJaw);
+const eyeMat=new THREE.MeshBasicMaterial({color:0xff6a38,toneMapped:false});
+for(const side of [-1,1]){
+ const socket=new THREE.Mesh(new THREE.SphereGeometry(.105,7,6),mat(0x241815));socket.position.set(side*.15,1.88,.35);bot.add(socket);
+ const eye=new THREE.Mesh(new THREE.SphereGeometry(.055,7,6),eyeMat);eye.position.set(side*.15,1.88,.405);bot.add(eye);
+ const shoulder=new THREE.Mesh(new THREE.DodecahedronGeometry(.29),mat(0x5b3931,.68,.28));shoulder.position.set(side*.46,1.35,0);bot.add(shoulder);
+ const spike=new THREE.Mesh(new THREE.ConeGeometry(.11,.38,5),bone);spike.position.set(side*.25,2.18,.02);spike.rotation.z=side*-.3;bot.add(spike);
+}
+const botCrown=new THREE.Mesh(new THREE.CylinderGeometry(.27,.4,.16,7),mat(0x9a7946,.34,.72));botCrown.position.y=2.12;bot.add(botCrown);
+const botWeapon=new THREE.Group();botWeapon.position.set(-.56,1.12,0);botWeapon.rotation.z=.35;
+const botBlade=new THREE.Mesh(new THREE.BoxGeometry(.14,1.02,.08),mat(0x826c5a,.32,.6));botBlade.position.y=.55;botWeapon.add(botBlade);
+const botGuard=new THREE.Mesh(new THREE.BoxGeometry(.43,.11,.14),mat(0x876349,.4,.7));botGuard.position.y=.12;botWeapon.add(botGuard);bot.add(botWeapon);
+const botRing=new THREE.Mesh(new THREE.RingGeometry(.72,.86,32),new THREE.MeshBasicMaterial({color:0xd08b72,side:THREE.DoubleSide,transparent:true,opacity:.78}));
 botRing.rotation.x=-Math.PI/2;botRing.position.y=.035;bot.add(botRing);
 bot.position.set(direSpawn.x,0,direSpawn.z);scene.add(bot);
 
@@ -182,12 +211,19 @@ const creepSlots:Record<TeamId,Array<CreepUnit|null>>={radiant:Array(MAX_CREEPS)
 const creeps:CreepUnit[]=[];
 const projectiles:Projectile[]=[];
 const hitEffects:HitEffect[]=[];
-const projectileGeometry=new THREE.SphereGeometry(.15,7,5);
+const projectileGeometry=new THREE.SphereGeometry(.15,8,6);
+const projectileHaloGeometry=new THREE.SphereGeometry(.31,8,6);
+const projectileTrailGeometry=new THREE.CylinderGeometry(.025,.09,.58,5);
+const projectileHaloMaterials:Record<TeamId,THREE.MeshBasicMaterial>={
+ radiant:new THREE.MeshBasicMaterial({color:0xc5ed9b,transparent:true,opacity:.2,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false}),
+ dire:new THREE.MeshBasicMaterial({color:0xff956e,transparent:true,opacity:.2,depthWrite:false,blending:THREE.AdditiveBlending,toneMapped:false})
+};
 const projectileMaterials:Record<TeamId,THREE.MeshBasicMaterial>={
   radiant:new THREE.MeshBasicMaterial({color:0xd5e9a1}),
   dire:new THREE.MeshBasicMaterial({color:0xe5a08a})
 };
-const hitEffectGeometry=new THREE.SphereGeometry(.22,7,5);
+const hitEffectGeometry=new THREE.SphereGeometry(.22,8,6);
+const hitEffectRingGeometry=new THREE.RingGeometry(.38,.62,24);
 const dummy=new THREE.Object3D();
 const laneLengths=new Map<LaneId,number>();
 for(const lane of LANES){
@@ -332,29 +368,33 @@ function damageCreep(unit:CreepUnit,damage:number,killer:TeamId,heroLastHit=fals
   if(unit.health===0)deactivateCreep(unit,killer,heroLastHit);
 }
 function spawnHitEffect(position:{x:number;y?:number;z:number},sourceTeam:TeamId){
-  const material=new THREE.MeshBasicMaterial({
-    color:sourceTeam==='radiant'?0xd4e99b:0xe69b82,
-    transparent:true,opacity:.9,depthWrite:false
-  });
-  const mesh=new THREE.Mesh(hitEffectGeometry,material);
-  mesh.position.set(position.x,position.y??1.1,position.z);
-  mesh.scale.setScalar(.45);
-  scene.add(mesh);
-  hitEffects.push({mesh,material,remaining:.24,duration:.24});
+  const color=sourceTeam==='radiant'?0xd4e99b:0xe69b82;
+  const material=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.94,depthWrite:false,toneMapped:false});
+  const mesh=new THREE.Mesh(hitEffectGeometry,material);mesh.position.set(position.x,position.y??1.1,position.z);mesh.scale.setScalar(.3);scene.add(mesh);
+  hitEffects.push({mesh,material,remaining:.28,duration:.28,ground:false,startScale:.3,endScale:1.65});
+  const ringMaterial=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.82,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  const ring=new THREE.Mesh(hitEffectRingGeometry,ringMaterial);ring.position.set(position.x,.055,position.z);ring.rotation.x=-Math.PI/2;ring.scale.setScalar(.25);scene.add(ring);
+  hitEffects.push({mesh:ring,material:ringMaterial,remaining:.34,duration:.34,ground:true,startScale:.25,endScale:2.25});
 }
 function updateHitEffects(dt:number){
   for(let i=hitEffects.length-1;i>=0;i--){
     const effect=hitEffects[i];
     effect.remaining=Math.max(0,effect.remaining-dt);
     const progress=1-effect.remaining/effect.duration;
-    effect.mesh.scale.setScalar(.45+progress*1.55);
-    effect.material.opacity=(1-progress)*.9;
+    const scale=effect.startScale+(effect.endScale-effect.startScale)*progress;
+    effect.mesh.scale.setScalar(scale);effect.material.opacity=(1-progress)*.94;
     if(effect.remaining===0){
       scene.remove(effect.mesh);
       effect.material.dispose();
       hitEffects.splice(i,1);
     }
   }
+}
+function spawnRunePulse(position:{x:number;z:number},team:TeamId,radius:number){
+  const color=team==='radiant'?0xc5e59a:0xe58a70;
+  const material=new THREE.MeshBasicMaterial({color,transparent:true,opacity:.72,depthWrite:false,side:THREE.DoubleSide,toneMapped:false});
+  const mesh=new THREE.Mesh(new THREE.RingGeometry(.42,.66,44),material);mesh.rotation.x=-Math.PI/2;mesh.position.set(position.x,.065,position.z);mesh.scale.setScalar(.18);scene.add(mesh);
+  hitEffects.push({mesh,material,remaining:.62,duration:.62,ground:true,startScale:.18,endScale:Math.max(1.4,radius/.66)});
 }
 function projectileTargetPosition(target:ProjectileTarget):THREE.Vector3|undefined{
   if(target.kind==='creep'){
@@ -372,10 +412,12 @@ function projectileTargetPosition(target:ProjectileTarget):THREE.Vector3|undefin
   return new THREE.Vector3(target.building.position.x,y,target.building.position.z);
 }
 function spawnProjectile(team:TeamId,origin:{x:number;y?:number;z:number},target:ProjectileTarget,damage:number,speed=22){
-  const mesh=new THREE.Mesh(projectileGeometry,projectileMaterials[team]);
-  mesh.position.set(origin.x,origin.y??1.1,origin.z);
-  mesh.scale.setScalar(team==='radiant'?1:.94);
-  scene.add(mesh);
+  const mesh=new THREE.Group();
+  const core=new THREE.Mesh(projectileGeometry,projectileMaterials[team]);
+  const halo=new THREE.Mesh(projectileHaloGeometry,projectileHaloMaterials[team]);
+  const trail=new THREE.Mesh(projectileTrailGeometry,projectileHaloMaterials[team]);
+  trail.rotation.x=Math.PI/2;trail.position.z=-.34;mesh.add(trail,halo,core);
+  mesh.position.set(origin.x,origin.y??1.1,origin.z);mesh.scale.setScalar(team==='radiant'?1:.94);scene.add(mesh);
   projectiles.push({team,target,damage,speed,mesh});
 }
 function damageHero(targetTeam:TeamId,rawDamage:number,sourceTeam:TeamId){
@@ -598,13 +640,15 @@ function hitTarget(target:NonNullable<ReturnType<typeof targetInRange>>){
 function heroAttack(){
   if(!attackOrderActive||!hero.alive||gameOver||hero.attackTimer>0)return;
   const target=targetInRange();if(!target)return;
-  beginAttack(hero);playerAttackAnimation=.24;hitTarget(target);
+  beginAttack(hero);playerAttackAnimation=.24;audio.play('attack');hitTarget(target);
 }
 function castAbility(key:'q'|'w'|'e'|'r'){
   if(!hero.alive||gameOver)return;
   const cost=skillInfo[key].cost;
   if(cooldowns[key]>0||heroMana<cost){setStatus('Недостаточно маны или способность ещё перезаряжается.',2);return;}
   heroMana-=cost;cooldowns[key]=skillInfo[key].cooldown;
+  audio.play(key==='w'?'heal':'spell');
+  spawnRunePulse({x:player.position.x,z:player.position.z},'radiant',key==='r'?10:key==='q'?6:key==='e'?4:3.2);
   if(key==='w'){
     const previousHealth=hero.stats.health;
     hero.stats.health=Math.min(hero.stats.maxHealth,hero.stats.health+240);
@@ -720,6 +764,12 @@ function updateHeroAttackAnimations(dt:number){
   const botSwing=botAttackAnimation>0?Math.sin((1-botAttackAnimation/.24)*Math.PI):0;
   playerWeapon.rotation.z=-.35-playerSwing*.95;
   botWeapon.rotation.z=.35+botSwing*.9;
+  playerBody.position.y=.96+Math.sin(gameTime*2.7)*.035;
+  playerCloak.rotation.z=Math.sin(gameTime*1.9)*.035;
+  playerMedallion.rotation.y=gameTime*.72;
+  botBody.position.y=.95+Math.sin(gameTime*2.05+1.4)*.03;
+  botCape.rotation.z=Math.sin(gameTime*1.5+1)*.025;
+  botHead.rotation.y=Math.sin(gameTime*.8)*.04;
 }
 function projectWorldPoint(x:number,y:number,z:number):{x:number;y:number}|undefined{
   const point=new THREE.Vector3(x,y,z).project(camera);
@@ -817,6 +867,7 @@ function animate(){
   cameraFocus.z=THREE.MathUtils.clamp(cameraFocus.z,cameraBounds.minZ,cameraBounds.maxZ);
   desiredCameraPosition.copy(cameraFocus).add(cameraOffset);
   camera.position.lerp(desiredCameraPosition,1-Math.exp(-dt*7));camera.lookAt(cameraFocus);
+  map.update(gameTime);
   renderer.render(scene,camera);
   updateWorldHealthOverlay();
 }
