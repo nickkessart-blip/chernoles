@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import './style.css';
 import { beginAttack, canAttack, createCombatant, dealPhysicalDamage, restoreHealth, tickCombatant } from './game/combat';
 import { findPath, type NavigationPoint } from './game/navigation';
+import { buildLaneRibbon, LANES } from './game/map-layout';
 
 const app = document.querySelector<HTMLDivElement>('#app')!;
 const scene = new THREE.Scene();
@@ -114,13 +115,22 @@ ground.rotation.x = -Math.PI / 2;
 ground.position.y = -0.08;
 scene.add(ground);
 
-const path = new THREE.Mesh(
-  new THREE.PlaneGeometry(8, 58),
-  new THREE.MeshStandardMaterial({ color: 0x625746, roughness: 1 })
-);
-path.rotation.x = -Math.PI / 2;
-path.position.set(0, -0.045, 0);
-scene.add(path);
+// Three authored lane ribbons share the base anchors but follow distinct routes.
+for (const lane of LANES) {
+  const ribbon = buildLaneRibbon(lane.points, lane.width);
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute('position', new THREE.BufferAttribute(ribbon.positions, 3));
+  geometry.setIndex(Array.from(ribbon.indices));
+  geometry.computeVertexNormals();
+  const surface = new THREE.Mesh(
+    geometry,
+    new THREE.MeshStandardMaterial({ color: lane.color, roughness: 1, side: THREE.DoubleSide })
+  );
+  surface.name = `lane-${lane.id}`;
+  surface.userData.laneName = lane.name;
+  surface.position.y = 0;
+  scene.add(surface);
+}
 
 const mat = (color: number, roughness = 1) => new THREE.MeshStandardMaterial({ color, roughness });
 const trunkMat = mat(0x493326);
